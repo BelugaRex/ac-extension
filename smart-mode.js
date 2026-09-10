@@ -190,15 +190,28 @@
       .find(row => row[1] === HKO_SMART_STATION) || null;
   }
 
-  // 返回 { temperature, relativeHumidity, dewPoint, windSpeedMs }；
+  // 返回 { temperature, relativeHumidity, dewPoint, windSpeedMs, observedAt }；
   // 气温或同站湿度缺失时返回 null，调用方沿用旧缓存或退化为手动时长。
+  // observedAt = 源数据自己的观测时刻（CSV 首列 YYYYMMDDHHMM，香港时间），
+  // 用来度量真实数据延迟；不能用我们的拉取时刻代替（天文台按 10 分钟一档发布且有滞后）。
+  function parseCsvObservedAt(row) {
+    const raw = String(row?.[0] ?? '').trim();
+    const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(raw);
+    if (!match) return 0;
+    const [, year, month, day, hour, minute] = match.map(Number);
+    // HKT = UTC+8，固定换算，不依赖浏览器本地时区。
+    return Date.UTC(year, month - 1, day, hour, minute) - 8 * 60 * 60 * 1000;
+  }
+
   function parseTseungKwanOWeather({
     temperatureCsv,
     humidityCsv,
     windCsv
   } = {}) {
-    const temperature = finiteNumber(findStationCsvRow(temperatureCsv)?.[2]);
-    const relativeHumidity = finiteNumber(findStationCsvRow(humidityCsv)?.[2]);
+    const temperatureRow = findStationCsvRow(temperatureCsv);
+    const humidityRow = findStationCsvRow(humidityCsv);
+    const temperature = finiteNumber(temperatureRow?.[2]);
+    const relativeHumidity = finiteNumber(humidityRow?.[2]);
     if (temperature === null || relativeHumidity === null) return null;
 
     const windSpeedKmh = finiteNumber(findStationCsvRow(windCsv)?.[3]);
@@ -209,6 +222,7 @@
       temperature,
       relativeHumidity,
       dewPoint,
+      observedAt: parseCsvObservedAt(temperatureRow),
       windSpeedMs: windSpeedKmh === null ? 0 : windSpeedKmh / 3.6
     };
   }
@@ -326,6 +340,9 @@
       temperature: finiteNumber(weather?.temperature),
       relativeHumidity: finiteNumber(weather?.relativeHumidity),
       dewPoint: finiteNumber(weather?.dewPoint),
+      observedAt: Number.isSafeInteger(Number(weather?.observedAt))
+        ? Number(weather.observedAt)
+        : 0,
       windSpeedMs: finiteNumber(weather?.windSpeedMs)
     };
     const observations = Array.isArray(weather?.history) ? weather.history : [];

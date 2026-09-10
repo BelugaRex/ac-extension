@@ -568,9 +568,10 @@ async function runTests() {
       && hkoWeather.temperature === 32.6
       && hkoWeather.relativeHumidity === 67
       && Math.abs(hkoWeather.windSpeedMs - 16 / 3.6) < 1e-9
+      && hkoWeather.observedAt === Date.UTC(2026, 7, 24, 15, 10) - 8 * 60 * 60 * 1000
       && !('rainMm' in hkoWeather)
       && Number.isFinite(hkoWeather.dewPoint),
-    'smart: JKB 三源解析使用同站温湿度/风并推导露点，不再输出雨量');
+    'smart: JKB 三源解析使用同站温湿度/风并推导露点，记录源数据观测时刻（HKT）');
 
   assertPass(smartMode.parseTseungKwanOWeather({
     temperatureCsv: 'Date time,Automatic Weather Station,Temperature\n202608241510,Sai Kung,33.3\n',
@@ -3298,7 +3299,7 @@ async function runTests() {
         < smartWeatherAlarmBody.indexOf('await prepareSmartWeatherForBoundary(boundaryAt)')
       && setupAlarmsForWeatherBody.includes('await rescheduleSmartWeatherAlarm();')
       && diagnosticWeatherRecoveryBody.includes('await rescheduleSmartWeatherAlarm();'),
-    '11F-0: 天气任务使用严格未来的 :10/:50 one-shot，触发后先推进且启动/诊断可恢复');
+    '11F-0: 天气任务使用严格未来的 :25/:55 one-shot，触发后先推进且启动/诊断可恢复');
   assertPass(smartWeatherPreparationBody.includes('getSmartWeather({ force: true })')
       && countOccurrences(backgroundSource, 'getSmartWeather(') === 2
       && countOccurrences(backgroundSource, 'fetchSmartWeather(') === 2
@@ -6331,7 +6332,7 @@ return { reapplySmartSensitivityNow };`
   const rescheduleActiveBoundaryBody16 = extractSourceSection(
     backgroundSource,
     'async function rescheduleActiveBoundary() {',
-    '\n// 调度下一次 :10/:50 天气预取',
+    '\n// 调度下一次 :25/:55 天气预取',
     'rescheduleActiveBoundary exact deadline'
   );
   assertPass(rescheduleActiveBoundaryBody16.includes(

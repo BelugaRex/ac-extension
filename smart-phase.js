@@ -639,16 +639,20 @@
     if (plan.phasePatch) plan.phasePatch.nextTriggerAt = nextBoundary;
   }
 
+  // 预取槽位 :25 / :55：比原来的 :20/:50 更贴边界，且仍留 5 分钟给三次网络请求、
+  // 方案计算与写盘（Chrome 闹钟可迟到数十秒到数分钟）。天文台 JKB 数据按 10 分钟
+  // 一档发布且滞后约 10–13 分钟，:25 恰好能拿到 :10/:40 那一档，:20 会漏掉它；
+  // 再往后挪（:27/:57）拿到的仍是同一档数据，只会白丢掉余量。
   function smartWeatherTargetBoundaryAt(prefetchAt) {
     const value = Number(prefetchAt);
     if (!Number.isSafeInteger(value)) return 0;
     const date = new Date(value);
     if (date.getSeconds() !== 0 || date.getMilliseconds() !== 0) return 0;
-    if (date.getMinutes() === 20) {
+    if (date.getMinutes() === 25) {
       date.setMinutes(30, 0, 0);
       return date.getTime();
     }
-    if (date.getMinutes() === 50) {
+    if (date.getMinutes() === 55) {
       date.setMinutes(0, 0, 0);
       date.setHours(date.getHours() + 1);
       return date.getTime();
@@ -658,18 +662,18 @@
 
   function planNextSmartWeatherPrefetch(now = Date.now()) {
     const nowMs = Number.isFinite(Number(now)) ? Number(now) : Date.now();
-    const nextTwenty = new Date(nowMs);
-    nextTwenty.setMinutes(20, 0, 0);
-    const nextFifty = new Date(nowMs);
-    nextFifty.setMinutes(50, 0, 0);
+    const nextTwentyFive = new Date(nowMs);
+    nextTwentyFive.setMinutes(25, 0, 0);
+    const nextFiftyFive = new Date(nowMs);
+    nextFiftyFive.setMinutes(55, 0, 0);
     let prefetchAt;
-    if (nextTwenty.getTime() > nowMs) {
-      prefetchAt = nextTwenty.getTime();
-    } else if (nextFifty.getTime() > nowMs) {
-      prefetchAt = nextFifty.getTime();
+    if (nextTwentyFive.getTime() > nowMs) {
+      prefetchAt = nextTwentyFive.getTime();
+    } else if (nextFiftyFive.getTime() > nowMs) {
+      prefetchAt = nextFiftyFive.getTime();
     } else {
-      nextTwenty.setHours(nextTwenty.getHours() + 1);
-      prefetchAt = nextTwenty.getTime();
+      nextTwentyFive.setHours(nextTwentyFive.getHours() + 1);
+      prefetchAt = nextTwentyFive.getTime();
     }
     return {
       prefetchAt,

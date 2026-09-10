@@ -192,9 +192,10 @@ export function runSmartModeCases(assertPass) {
       && hkoWeather.temperature === 32.6
       && hkoWeather.relativeHumidity === 67
       && Math.abs(hkoWeather.windSpeedMs - 16 / 3.6) < 1e-9
+      && hkoWeather.observedAt === Date.UTC(2026, 7, 24, 15, 10) - 8 * 60 * 60 * 1000
       && !('rainMm' in hkoWeather)
       && Number.isFinite(hkoWeather.dewPoint),
-    'smart: JKB 三源解析使用同站温湿度/风并推导露点，不再输出雨量');
+    'smart: JKB 三源解析使用同站温湿度/风并推导露点，记录源数据观测时刻（HKT）');
 
   assertPass(smartMode.parseTseungKwanOWeather({
     temperatureCsv: 'Date time,Automatic Weather Station,Temperature\n202608241510,Sai Kung,33.3\n',
@@ -233,7 +234,27 @@ export function runSmartModeCases(assertPass) {
       && consumedPreparedDecision.onMinutes === preparedDecision.onMinutes
       && consumedPreparedDecision.offMinutes === preparedDecision.offMinutes
       && consumedPreparedDecision.usedPreparedSensitivity === true,
-    'smart-plan: :20 预取生成目标 :30 快照，并在同一边界按原灵敏度直接消费');
+    'smart-plan: :25 预取生成目标 :30 快照，并在同一边界按原灵敏度直接消费');
+
+  // :25/:55 槽位只给边界留 5 分钟：这 5 分钟的方案必须仍可生成、可消费。
+  const tightLeadWeather = {
+    ...preparedWeather,
+    fetchedAt: preparedBoundary - 5 * 60_000,
+    observedAt: preparedBoundary - 8 * 60_000
+  };
+  const tightLeadPlan = smartMode.prepareSmartWeatherDecision({
+    boundaryAt: preparedBoundary,
+    preparedAt: preparedBoundary - 5 * 60_000 + 1000,
+    sensitivity: 5,
+    weather: tightLeadWeather
+  });
+  assertPass(tightLeadPlan?.schemaVersion === 1
+      && tightLeadPlan.weather.observedAt === tightLeadWeather.observedAt
+      && smartMode.consumeSmartWeatherDecision(tightLeadPlan, {
+        boundaryAt: preparedBoundary,
+        sensitivity: 5
+      })?.valid === true,
+    'smart-plan: 离边界 5 分钟预取（:25/:55）的方案仍可生成与消费，并带着源观测时刻');
 
   const legacyRainPlanDecision = smartMode.consumeSmartWeatherDecision({
     ...preparedDecision,

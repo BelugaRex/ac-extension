@@ -1943,8 +1943,8 @@ async function run() {
     assert(smartInteractionState.smartWeatherAlarm?.scheduledTime > smartInteractionState.observedAt
         && smartInteractionState.smartWeatherAlarm.scheduledTime
           <= smartInteractionState.observedAt + 30 * 60 * 1000 + 1000
-        && [20, 50].includes(smartWeatherAlarmMinute),
-      '智能控制启用后安排下一个 :20/:50 天气预取闹钟');
+        && [25, 55].includes(smartWeatherAlarmMinute),
+      '智能控制启用后安排下一个 :25/:55 天气预取闹钟');
     assert(invalidHoursState.validationMessage.length > 0
         && JSON.stringify(invalidHoursState.activeHours) === JSON.stringify(activeHoursBeforeInvalid),
       '运行时段 23:00–08:00 原位报错，非法范围不写入 storage');

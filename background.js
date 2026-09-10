@@ -828,7 +828,8 @@ async function rescheduleActiveBoundary() {
   await createAlarm('ac-active-boundary', { when: next });
 }
 
-// 调度下一次 :10/:50 天气预取（智能模式启用时；否则清除闹钟）。
+// 调度下一次 :25/:55 天气预取（智能模式启用时；否则清除闹钟）。槽位提前边界 5 分钟，
+// 覆盖三次网络请求 + 方案计算与写盘 + Chrome 闹钟迟到余量。
 async function rescheduleSmartWeatherAlarm() {
   try {
     await chrome.alarms.clear('ac-smart-weather');
@@ -6505,7 +6506,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sensitivity: normalizeSmartSensitivity(requestedSmartMode.sensitivity)
         };
       }
-      // 天气只由 :10/:50 的 ac-smart-weather 预取（setupAlarms 已调度），此处不即时拉取。
+      // 天气只由 :25/:55 的 ac-smart-weather 预取（setupAlarms 已调度），此处不即时拉取。
 
       const activeHoursChanged = previousActiveHours !== JSON.stringify(schedule.activeHours);
       const smartModeChanged = wasSmartEnabled !== isSmartAutomationEnabled();

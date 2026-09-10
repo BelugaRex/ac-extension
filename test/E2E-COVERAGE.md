@@ -24,7 +24,7 @@
 | 智能控制 | 灵敏度预览/持久化、缓存建议与 21/9 恢复 | E2E Popup＋Worker；Logic 算法矩阵 | 当前体感：Manual |
 | 天气获取 | 温度／湿度／风速三个生产 URL、`no-store`、同站解析、缓存、24/6 计划 | E2E 确定性三源链 | 当前端点：Live |
 | 天气失败 | 单源 HTTP 失败不生成伪计划，保留上次成功缓存/计划 | E2E 503；Logic stale/invalid | 长时网络中断：Manual smoke |
-| 天气调度 | `:20/:50` one-shot、目标 `:30/:00`、先续排后预取 | Logic 可控时钟/编排；E2E 观察 alarm | 真实钟点唤醒：Manual smoke |
+| 天气调度 | `:25/:55` one-shot、目标 `:30/:00`、先续排后预取 | Logic 可控时钟/编排；E2E 观察 alarm | 真实钟点唤醒：Manual smoke |
 | 页面发现 | 只操作完整等于 AC home 的未丢弃标签 | E2E 精确 home；Logic URL 反例 | 登录重定向：Manual |
 | 页面读取 | status、Charge Mode 余额、空/已设 page timer | E2E content；Logic DOM fixtures | 线上 DOM 漂移：Manual |
 | 自动 ON | 同一精确 tab 先预置 timer 再执行唯一 ON；正常路径等新 `Execution succeeded`＋迟到 ON，含糊但实际 ON 时零追加点击 | E2E 预置歧义／点击瞬间 timer／缺 toast 实际 ON／独立新鲜页；Logic 事务轨迹、确认框与取消 | 真实设备响应：Manual |

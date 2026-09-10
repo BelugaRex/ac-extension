@@ -101,7 +101,7 @@
   "diagnoseWatchdog": { "message": "ac-watchdog 看门狗（每 5 分钟）", "description": "诊断：看门狗闹钟" },
   "diagnoseSmartModeOn": { "message": "智能控制已开启 (循环定时按互斥规则关闭)", "description": "诊断：智能控制已开启" },
   "diagnoseSmartModeOff": { "message": "智能控制未开启 (等效温度不适用)", "description": "诊断：智能控制未开启" },
-  "diagnoseSmartWeatherAlarm": { "message": "ac-smart-weather 预取闹钟（下一个 :10/:50）", "description": "诊断：智能天气预取闹钟" },
+  "diagnoseSmartWeatherAlarm": { "message": "ac-smart-weather 预取闹钟（下一个 :25/:55）", "description": "诊断：智能天气预取闹钟" },
   "diagnoseSmartWeatherAlarmMissing": { "message": "ac-smart-weather 预取闹钟缺失 (后续控制边界不会生成预计算方案)", "description": "诊断：智能天气预取闹钟缺失" },
   "diagnoseSmartWeatherFresh": { "message": "天气缓存新鲜 ($1 分钟前)", "description": "诊断：天气缓存新鲜度。$1=分钟数" },
   "diagnoseSmartWeatherStale": { "message": "天气缓存已过期 ($1 分钟前，疑似未在刷新)", "description": "诊断：天气缓存过期。$1=分钟数" },
