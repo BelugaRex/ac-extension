@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.8 |
+| 版本 | 0.9.9 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,17 +23,25 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.8 更新说明
+## 0.9.9 更新说明
 
 ### 中文
 
-实测热夜开得不够：室内估计温度达到 28°C（天文台热夜标准）时，每 30 分钟周期的开启时长不再低于灵敏度对应下限（K×25 分钟，约 8 档起整周期连转）。滑块语义不变，温和夜间不受影响。
+灵敏度滑块覆盖面加宽：同一温度下整体更冷（默认档位在 30°C 室外夜会进入整周期连转，热夜中档由 16/14 提到 20/10）；干湿夜差异仍按体感温度决定。页面定时器写入改为事件驱动并在固定预算内回话，网络/页面较慢时不再出现「写入超时」，冷气停机与再开更准时。
 
 ### English
 
-Field feedback showed hot nights were under-cooled: once the indoor estimate reaches 28°C (the Observatory hot-night line), each 30-minute cycle guarantees a minimum run time proportional to the sensitivity slider (K × 25 minutes; from about level 8 the AC runs the full cycle). Slider semantics are unchanged and mild nights are unaffected.
+The sensitivity slider now covers a wider range and cools more at the same temperature: the default level runs the full cycle on a 30°C outdoor night, and hot-night mid-slider output rises from 16/14 to 20/10. Humid versus dry nights are still distinguished by the apparent temperature. Page-timer writes are now event-driven and always answer within a fixed budget, so slow networks or pages no longer produce write timeouts and shutdown/re-start timing stays accurate.
 
 ## Previous release notes
+
+### 中文
+
+弹窗「预估温度」改为显示体感温度（室温加湿度/风修正），与决定开启时长的温度同源，读数与分钟数可以互相验证。
+
+### English
+
+The popup temperature readout now shows the apparent temperature (indoor estimate plus humidity/wind correction), the same value that drives the run duration, so the readout and the minutes can be cross-checked.
 
 ### 中文
 
@@ -190,12 +198,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.8.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.9.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.8.zip`。
+2. 上传 `releases/ac-ust-v0.9.9.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
