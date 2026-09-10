@@ -38,6 +38,7 @@
   "smartModeSuggested": { "message": "Suggested ON" },
   "smartModeTeq": { "message": "Est. indoor temp" },
   "smartModeUpdated": { "message": "Updated" },
+  "smartModeWeatherLag": { "message": "lag $1 min" },
   "smartModeWeatherUnavailable": { "message": "Weather unavailable" },
   "smartModeWeatherStale": { "message": "cached" },
   "diagnoseResultLabel": { "message": "Doctor's checkup results" },

@@ -2843,6 +2843,21 @@ async function updateBadge() {
     return;
   }
 
+  // 页面保险丝仍在未来 = 冷气会一直运行到那一刻（自动关机的唯一通道）。
+  // 智能模式会在保险丝引爆前一个写入预算就把状态翻成「等待下一次开启」，
+  // 若这里只看 state 就会在真正停机前把角标变灰（现场 2026-09-11 03:18 灰色 12）。
+  const armedFuseAt = Number(schedule.pageTimerTargetAt) || 0;
+  const fuseNow = Date.now();
+  if (armedFuseAt > fuseNow) {
+    const fuseMinutes = Math.min(999, Math.max(1, Math.ceil((armedFuseAt - fuseNow) / 60000)));
+    await chrome.action.setBadgeText({ text: fuseMinutes >= 999 ? '999+' : String(fuseMinutes) });
+    await chrome.action.setBadgeBackgroundColor({ color: '#16a34a' });
+    await chrome.action.setTitle({
+      title: t('badgeIntervalCountdown', t('acRunning'), String(fuseMinutes), t('actionOff'))
+    });
+    return;
+  }
+
   // 当前模式的 live alarm；旧 pwmState/nextTriggerAt 只用于兼容展示投影。
   const liveAlarm = await getAutomationAlarm();
   const liveAlarmEnd = getLiveAlarmEndMs(liveAlarm);
@@ -3332,7 +3347,15 @@ async function runSmartStep(alarmContext = {}) {
         }
         // 关机时间（Power-off after）由 UST 服务器保证执行：只要已写入关机时间，学校
         // 一定会帮忙关机。此处无需读回 AC 状态确认、也无需补设 1 分钟安全定时器。
-        clearPageTimerProofState();
+        // 但**保险丝仍在未来时不能提前清除证明**：它正是「冷气会运行到那一刻」的唯一依据，
+        // 而本分支现在会在保险丝前 PAGE_TIMER_RUNTHROUGH_LEAD_MS 就被唤醒；提前清空会让
+        // 角标/读数在真正停机前两分钟就翻成「等待开启」（现场 2026-09-11 03:18 灰色 12）。
+        if (fuseTargetAt <= now) {
+          clearPageTimerProofState();
+        } else {
+          schedule.pageTimerRetryAt = 0;
+          schedule.pageTimerRetryMinutes = 0;
+        }
         schedule.smartOnBoundaryAt = 0;
         schedule.smartOffSafetyTimerUsed = false;
         schedule.pageTimerError = '';

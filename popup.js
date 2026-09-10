@@ -234,13 +234,20 @@ function renderSmartReadout(suggested, weather) {
     smartTeq.textContent = '--';
     smartTeq.classList.add('is-empty');
   }
-  // 天气数据更新时间
+  // 天气数据更新时间：优先显示**源数据的观测时刻**（fetch 时刻只代表我们何时去拉，
+  // 天文台按 10 分钟一档发布且滞后十来分钟，二者相差可达半小时，容易误读）。
   const fetchedAt = Number(weather?.fetchedAt) || 0;
-  if (fetchedAt > 0) {
-    const d = new Date(fetchedAt);
+  const observedAt = Number(weather?.observedAt) || 0;
+  const stampAt = observedAt > 0 ? observedAt : fetchedAt;
+  if (stampAt > 0) {
+    const d = new Date(stampAt);
     const hh = String(d.getHours()).padStart(2, '0');
     const mm = String(d.getMinutes()).padStart(2, '0');
     let text = `${hh}:${mm}`;
+    if (observedAt > 0) {
+      const lagMinutes = Math.max(0, Math.round((Date.now() - observedAt) / 60000));
+      text += ` (${t('smartModeWeatherLag', String(lagMinutes))})`;
+    }
     if (weather?.stale) text += ` (${t('smartModeWeatherStale')})`;
     smartUpdated.textContent = text;
     smartUpdated.classList.remove('is-empty');
@@ -629,8 +636,18 @@ function updateCountdownDisplay(schedule, alarm, controlAudit = null) {
     return;
   }
 
+  // 智能模式下页面保险丝仍在未来：下一次真实变化就是它触发的停机（自动关机只走这条
+  // 通道），而后台可能已在保险丝前一个写入预算就把 state 翻成「等待下一次开启」。
+  // 若只看 state，就会出现「冷气运行中、N 分钟后自动开启」这类自相矛盾的倒计时。
+  const armedFuseAt = Number(schedule.pageTimerTargetAt) || 0;
+  const fuseIsAhead = armedFuseAt > Date.now();
+  const countdownAction = fuseIsAhead ? 'off' : nextAction;
+  const countdownAlarm = fuseIsAhead
+    ? { ...(alarm && typeof alarm === 'object' ? alarm : {}), scheduledTime: armedFuseAt }
+    : alarm;
+
   // 计算并渲染 hero 倒计时（提取自 updateCountdownDisplay，Fowler Extract Function）
-  renderCountdown(schedule, alarm, nextAction, controlAudit);
+  renderCountdown(schedule, countdownAlarm, countdownAction, controlAudit);
 }
 
 // 提取（Fowler Extract Function）：倒计时来源链（_nextBoundary → live alarm → alarmCreatedAt 推算）与 hero 渲染。

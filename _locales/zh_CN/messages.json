@@ -38,6 +38,7 @@
   "smartModeSuggested": { "message": "建议开启", "description": "建议开启分钟数行的标签" },
   "smartModeTeq": { "message": "预估室内温度", "description": "预估室内温度行的标签（EWMA + 白日太阳得热）" },
   "smartModeUpdated": { "message": "数据更新", "description": "天气数据更新时间行的标签" },
+  "smartModeWeatherLag": { "message": "延迟 $1 分钟", "description": "源数据观测时刻与当前时间的差距" },
   "smartModeWeatherUnavailable": { "message": "天气数据不可用", "description": "天气数据不可用时的占位文字" },
   "smartModeWeatherStale": { "message": "已缓存", "description": "天气数据为旧缓存时的后缀" },
   "diagnoseResultLabel": { "message": "医生检查结果", "description": "召唤医生功能输出区域的无障碍标签" },

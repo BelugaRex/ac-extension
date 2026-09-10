@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.12 |
+| 版本 | 0.9.13 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.12 更新说明
+## 0.9.13 更新说明
+
+### 中文
+
+状态显示两处修正：空调实际停止前两分钟，角标不再提前变成灰色（现在会保持绿色并倒计时到停机时刻，弹窗主倒计时同步显示「将在 HH:MM 自动关闭」）；「数据更新」改为显示气象数据的**观测时刻**并标注延迟，不再把「我们上次拉取的时刻」当成数据时刻。
+
+### English
+
+Two status-display fixes: the toolbar badge no longer turns grey two minutes before the AC actually stops (it stays green and counts down to the shutdown moment, and the popup countdown now reads "auto off at HH:MM"); and the "data updated" line now shows the **observation time** of the weather data with its lag, instead of the time we last fetched it.
+
+## Previous release notes
 
 ### 中文
 
@@ -33,7 +43,13 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 
 Weather prefetch now runs a fixed five minutes before each control boundary (`:25`/`:55`). The Observatory's Tseung Kwan O data is published in 10-minute steps with about a 10-minute delay, so a five-minute lead reliably picks up the newest step and keeps each run duration closer to the actual conditions. The observation timestamp of the source data is now recorded as well, so freshness can be verified.
 
-## Previous release notes
+### 中文
+
+天气预取时间改为离控制边界固定 5 分钟（`:25`/`:55`）：天文台将军澳数据按 10 分钟一档发布且约有 10 分钟延迟，提前 5 分钟取才能稳定拿到最新一档，让每轮开启时长更贴合当时的真实天气。同时开始记录数据的观测时刻，便于核对新鲜度。
+
+### English
+
+Weather prefetch now runs a fixed five minutes before each control boundary (`:25`/`:55`). The Observatory's Tseung Kwan O data is published in 10-minute steps with about a 10-minute delay, so a five-minute lead reliably picks up the newest step and keeps each run duration closer to the actual conditions. The observation timestamp of the source data is now recorded as well, so freshness can be verified.
 
 ### 中文
 
@@ -222,12 +238,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.12.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.13.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.12.zip`。
+2. 上传 `releases/ac-ust-v0.9.13.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

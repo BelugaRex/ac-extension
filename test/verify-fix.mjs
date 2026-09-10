@@ -2204,6 +2204,10 @@ async function runTests() {
       && backgroundSource.includes('schedule.onMinutes = armedDurationMinutes;')
       && backgroundSource.includes('布防值与 schedule 必须同源'),
     'smart: 布防成功后按实际布防目标反推时长回写 schedule（typed retry 也必须同源）');
+  assertPass(backgroundSource.includes('if (fuseTargetAt <= now) {')
+      && backgroundSource.includes('clearPageTimerProofState();')
+      && backgroundSource.includes('保险丝仍在未来时不能提前清除证明'),
+    'smart: 保险丝仍在未来时保留证明，角标/读数才不会提前两分钟翻成「等待开启」');
   assertPass(backgroundSource.includes("if (decision.runThrough === true)"),
     'runThrough: 天气决策落地时 30/0 不再被 Math.max(1,·) 钳成 30/1');
   {
@@ -5644,6 +5648,19 @@ return { reapplySmartSensitivityNow };`
   console.log('\n\n=== 用例 14: 清晰与低干扰弹窗回归 ===\n');
 
   const popupSource = fs.readFileSync(path.join(ROOT, 'popup.js'), 'utf8');
+  assertPass(backgroundSource.includes('const armedFuseAt = Number(schedule.pageTimerTargetAt) || 0;')
+      && backgroundSource.includes('if (armedFuseAt > fuseNow)')
+      && backgroundSource.includes("color: '#16a34a' });")
+      && popupSource.includes('const fuseIsAhead = armedFuseAt > Date.now();')
+      && popupSource.includes("const countdownAction = fuseIsAhead ? 'off' : nextAction;"),
+    'badge: 页面保险丝仍在未来时角标保持绿色并倒计时到停机时刻（popup 同源）');
+  assertPass(popupSource.includes('const observedAt = Number(weather?.observedAt) || 0;')
+      && popupSource.includes("t('smartModeWeatherLag', String(lagMinutes))")
+      && /"smartModeWeatherLag"/.test(fs.readFileSync(
+        path.join(ROOT, '_locales', 'zh_CN', 'messages.json'), 'utf8'))
+      && /"smartModeWeatherLag"/.test(fs.readFileSync(
+        path.join(ROOT, '_locales', 'en', 'messages.json'), 'utf8')),
+    'readout: 「数据更新」优先显示源数据观测时刻并标注延迟（中英文案齐备）');
   assertPass(popupHtml.includes('id="statusAnnouncement" role="status" aria-live="polite"')
       && popupHtml.includes('role="region" aria-labelledby="acStateText"')
       && popupHtml.includes('id="diagnoseResult" role="region"'),
