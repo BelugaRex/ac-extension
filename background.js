@@ -529,10 +529,19 @@ function flushControlAuditStorage() {
 
 const AC_PAGE = 'https://w5.ab.ust.hk/njggt/app/home';
 const PAGE_TIMER_PERSISTENCE_VERIFY_DELAYS_MS = [10000, 15000, 20000];
-// setTimer 写入超时必须覆盖 content.js 的有界最坏完成时间：
-// 3 次输入尝试 ×（5s 稳定等待 + 3s OK + 3s 确认）+ 4s 定位 ≈ 39s。
-// 若 30s 就超时，会在 content script 仍在重试时误报「探测超时」，掩盖真实失败阶段。
-const PAGE_TIMER_WRITE_TIMEOUT_MS = 60000;
+// setTimer 写入超时必须覆盖 content.js 的有界最坏完成时间，分两层：
+//   标称（前台未节流）：3 次输入尝试 ×（5s 稳定等待 + 3s OK + 3s 确认）+ 4s 定位 ≈ 39s；
+//   picker 夹具把定时器下限压到 1s（模拟隐藏页节流）后实测三次尝试失败 ≈ 40s，
+//   真实 UST 页面 DOM 更重且有服务端回写，2026-09-10 现场已两次越过旧的 60s 探针。
+// PAGE_TIMER_WRITE_BUDGET_MS 是下发给 content 的总预算（content 必须在预算内回话，
+// 回话带真实 failureStage/elapsedMs 而不是静默拖到探针超时）；
+// PAGE_TIMER_WRITE_TIMEOUT_MS 是后台探针上限，留 10s 余量覆盖消息投递与收尾。
+const PAGE_TIMER_WRITE_BUDGET_MS = 70000;
+const PAGE_TIMER_WRITE_TIMEOUT_MS = 80000;
+// 连轴转在保险丝引爆前重估下一周期：评估闹钟必须早于保险丝至少「写入超时 + 余量」，
+// 否则 runSmartStep 的延展门槛（fuseTargetAt - now >= PAGE_TIMER_WRITE_TIMEOUT_MS）
+// 会直接跳过延展，让压缩机在热夜中途停机。
+const PAGE_TIMER_RUNTHROUGH_LEAD_MS = PAGE_TIMER_WRITE_TIMEOUT_MS + 40000;
 const STORAGE_KEY = 'ac_schedule';
 const DIAGNOSTIC_LOG_KEY = 'ac_diagnostic_log';
 const DIAGNOSTIC_LOG_MAX_ENTRIES = 50;
@@ -3152,11 +3161,12 @@ async function runSmartStep(alarmContext = {}) {
 
         setSmartNextAction('off');
         schedule.smartPlannedOnAt = 0;
-        // 连轴转周期：ac-smart 闹钟放在页面关机保险丝引爆前 1 分钟，
-        // 届时评估下一周期需求——继续连转则推前保险丝，压缩机不停机。
+        // 连轴转周期：ac-smart 闹钟放在页面关机保险丝引爆前，且必须给「改写保险丝」
+        // 留足完整一轮写入预算（PAGE_TIMER_RUNTHROUGH_LEAD_MS），否则到点只能跳过延展、
+        // 让压缩机在热夜中途停机。非连轴转周期仍在保险丝当刻交班。
         const offAlarmAt = schedule.offMinutes === 0
           && schedule.onMinutes === SMART_MODE.CYCLE_MINUTES
-          ? Math.max(now + 60000, targetAt - 60000)
+          ? Math.max(now + 60000, targetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS)
           : targetAt;
         await commitSmartAlarm(offAlarmAt, 'smart-off-boundary');
         return;
@@ -3174,8 +3184,8 @@ async function runSmartStep(alarmContext = {}) {
         const runThroughCycle = schedule.onMinutes === SMART_MODE.CYCLE_MINUTES
           && Number(schedule.offMinutes) === 0;
         const fuseTargetAt = Number(schedule.pageTimerTargetAt) || 0;
-        // 保险丝改写最坏耗时约 39s（content 有界链路）+ SW 冷启动，延展窗口
-        // 必须覆盖整个写入超时，否则旧保险丝可能在改写中途引爆。
+        // 保险丝改写最坏耗时 = content 写入预算（前台 39s / 隐藏页节流 ~62s）+ SW 冷启动；
+        // 延展窗口必须覆盖整个写入超时，否则旧保险丝可能在改写中途引爆。
         if (runThroughCycle
             && fuseTargetAt - now >= PAGE_TIMER_WRITE_TIMEOUT_MS) {
           const nextBoundaryAt = plan.nextTriggerAt;
@@ -3214,7 +3224,7 @@ async function runSmartStep(alarmContext = {}) {
               });
               setSmartNextAction('off');
               await commitSmartAlarm(
-                continuedTargetAt - 60000,
+                continuedTargetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS,
                 'smart-runthrough-continue'
               );
               return;
@@ -4100,7 +4110,8 @@ async function setPageTimer(
         action: 'setTimer',
         minutes,
         targetAt: fixedTargetAt,
-        allowLocalOnly: deferVerification
+        allowLocalOnly: deferVerification,
+        budgetMs: PAGE_TIMER_WRITE_BUDGET_MS
       }, automationRevision, PAGE_TIMER_WRITE_TIMEOUT_MS, shutdownRevision, automationMode);
     } catch (error) {
       return {

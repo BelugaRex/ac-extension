@@ -107,7 +107,12 @@ const contentMessageListener = (msg, sender, sendResponse) => {
     return true;
   }
   if (action === 'setTimer') {
-    setPagePowerOffTimer(msg.minutes, msg.targetAt, msg.allowLocalOnly === true)
+    setPagePowerOffTimer(
+      msg.minutes,
+      msg.targetAt,
+      msg.allowLocalOnly === true,
+      msg.budgetMs
+    )
       .then(result => sendResponse(result));
     return true;
   }
@@ -436,6 +441,27 @@ const POWER_OFF_TIMER_MAX_TYPING_ATTEMPTS = 3;
 const POWER_OFF_TIMER_WHOLE_VALUE_FALLBACK_STAGES = new Set([
   'type-character'
 ]);
+// 总预算：后台探针上限必须留余量，否则脚本仍在重试时后台就报「content script setTimer
+// 探测超时」，既丢真实 failureStage，也让后台状态与页面实际写入脱节。
+// 缺省值与 background.js 的 PAGE_TIMER_WRITE_BUDGET_MS 一致（verify-fix 断言两者相等）；
+// 预算内最坏链路：定位 4s + 3 次输入尝试 ×（5s 稳定 + 3s OK + 3s 确认 + ~0.6s sleep），
+// picker 夹具把定时器下限压到 1s（模拟隐藏页节流）后实测三次尝试失败 ≈ 40s。
+const POWER_OFF_TIMER_DEFAULT_BUDGET_MS = 70000;
+const POWER_OFF_TIMER_MAX_BUDGET_MS = 120000;
+// 剩余预算低于该值时不再开启新一轮输入尝试（一轮尝试本身就要 ~11s）。
+const POWER_OFF_TIMER_MIN_ATTEMPT_BUDGET_MS = 8000;
+
+// 预算剩余时间（无预算时返回上限，等价于原行为）。
+function budgetedTimeoutMs(deadlineAt, maxMs) {
+  const cap = Math.max(0, Number(maxMs) || 0);
+  if (!(Number(deadlineAt) > 0)) return cap;
+  return Math.max(0, Math.min(cap, Number(deadlineAt) - Date.now()));
+}
+
+function budgetExhausted(deadlineAt, minimumMs) {
+  return Number(deadlineAt) > 0
+    && Number(deadlineAt) - Date.now() < Math.max(0, Number(minimumMs) || 0);
+}
 
 function normalizePowerOffTimerDiagnosticText(value, maxLength) {
   return String(value ?? '')
@@ -701,7 +727,7 @@ function setNativeInputValue(input, value) {
   }
 }
 
-async function typeTimeIntoPickerInput(input, value, allowLocalOnly = false) {
+async function typeTimeIntoPickerInput(input, value, allowLocalOnly = false, deadlineAt = 0) {
   const initialState = findPowerOffTimerControlState();
   if (!initialState.control || initialState.control.input !== input) {
     return createPowerOffTimerTypingFailure('locate-control', {
@@ -718,7 +744,21 @@ async function typeTimeIntoPickerInput(input, value, allowLocalOnly = false) {
   const visibleDropdownsBefore = new Set(findVisiblePickerDropdowns());
 
   for (let attempt = 1; attempt <= POWER_OFF_TIMER_MAX_TYPING_ATTEMPTS; attempt++) {
-    const stableControl = await waitForStablePowerOffTimerControl();
+    // 预算只够半轮输入时提前收口：把真实失败阶段（而不是后台探针超时）交给后台。
+    if (budgetExhausted(deadlineAt, POWER_OFF_TIMER_MIN_ATTEMPT_BUDGET_MS)) {
+      lastFailure = {
+        ...createPowerOffTimerTypingFailure('budget-exhausted', {
+          retryable: false,
+          inputReplacementCount: totalReplacementCount
+        }),
+        attempt
+      };
+      console.warn(`[AC扩展] 页面定时器写入预算耗尽，第 ${attempt} 次尝试前收口`);
+      break;
+    }
+    const stableControl = await waitForStablePowerOffTimerControl(
+      budgetedTimeoutMs(deadlineAt, 5000)
+    );
     if (!stableControl.success) {
       lastFailure = {
         ...stableControl,
@@ -736,7 +776,7 @@ async function typeTimeIntoPickerInput(input, value, allowLocalOnly = false) {
         stableControl.control.input,
         value,
         visibleDropdownsBefore,
-        { wholeValue: useWholeValueFallback, allowLocalOnly }
+        { wholeValue: useWholeValueFallback, allowLocalOnly, deadlineAt }
       );
       totalReplacementCount += result.inputReplacementCount || 0;
       if (result.success) {
@@ -776,7 +816,7 @@ async function typeOnceIntoPickerInput(
   input,
   value,
   visibleDropdownsBefore,
-  { wholeValue = false, allowLocalOnly = false } = {}
+  { wholeValue = false, allowLocalOnly = false, deadlineAt = 0 } = {}
 ) {
   const initialState = findPowerOffTimerControlState();
   if (!initialState.control
@@ -962,7 +1002,10 @@ async function typeOnceIntoPickerInput(
     const okResult = await clickUniquePowerOffPickerOk(
       currentControl,
       operationVisibleDropdownsBefore,
-      { timeoutMs: 3000, pollIntervalMs: 50 }
+      {
+        timeoutMs: budgetedTimeoutMs(deadlineAt, 3000),
+        pollIntervalMs: 50
+      }
     );
     if (!okResult.accepted) {
       return createPowerOffTimerTypingFailure('select-ok', {
@@ -975,7 +1018,7 @@ async function typeOnceIntoPickerInput(
     if (okResult.clicked) await sleep(300);
 
     return waitForConfirmedPowerOffTimerInput(value, {
-      timeoutMs: 3000,
+      timeoutMs: budgetedTimeoutMs(deadlineAt, 3000),
       pollIntervalMs: 50,
       stableWindowMs: 500,
       allowLocalOnly,
@@ -1055,14 +1098,27 @@ function findAntACSwitch() {
 }
 
 // ----- 设置页面自带的定时关闭（作为保险）-----
+// budgetMs：后台下发的总预算（毫秒）。超过预算就主动回话——带上真实 failureStage /
+// observedValue / elapsedMs，而不是让后台探针先超时、把失败阶段和页面真实写入结果一起吞掉。
 async function setPagePowerOffTimer(
   totalMinutes,
   requestedTargetAt = 0,
-  allowLocalOnly = false
+  allowLocalOnly = false,
+  budgetMs = 0
 ) {
   console.log(`[AC扩展] 尝试设置页面定时器: ${totalMinutes} 分钟`);
 
   const startedAt = Date.now();
+  const requestedBudgetMs = Number(budgetMs);
+  // 下限取「一轮输入尝试」的预算：低于它就没有任何尝试值得开始，直接以
+  // budget-exhausted 收口，而不是先跑一轮再报同一失败。
+  const budget = Number.isFinite(requestedBudgetMs) && requestedBudgetMs > 0
+    ? Math.min(
+      POWER_OFF_TIMER_MAX_BUDGET_MS,
+      Math.max(POWER_OFF_TIMER_MIN_ATTEMPT_BUDGET_MS, Math.floor(requestedBudgetMs))
+    )
+    : POWER_OFF_TIMER_DEFAULT_BUDGET_MS;
+  const deadlineAt = startedAt + budget;
   let expectedValue = '';
   try {
     const {
@@ -1080,7 +1136,7 @@ async function setPagePowerOffTimer(
     // 区块会短暂消失（附近只剩 Power Consumption）。先短等待重试定位，再判定失败。
     let initialState = findPowerOffTimerControlState();
     if (!initialState.control && initialState.controlCount === 0) {
-      const locateDeadline = Date.now() + 4000;
+      const locateDeadline = Date.now() + budgetedTimeoutMs(deadlineAt, 4000);
       while (!initialState.control && Date.now() < locateDeadline) {
         await sleep(200);
         initialState = findPowerOffTimerControlState();
@@ -1106,11 +1162,14 @@ async function setPagePowerOffTimer(
     const typed = await typeTimeIntoPickerInput(
       initialState.control.input,
       value,
-      allowLocalOnly
+      allowLocalOnly,
+      deadlineAt
     );
     if (!typed.success) {
       return createPowerOffTimerFailure(
-        t('contentInputRejected', String(value)),
+        typed.failureStage === 'budget-exhausted'
+          ? '页面定时器写入超出后台预算（隐藏页定时器节流）'
+          : t('contentInputRejected', String(value)),
         {
           ...typed,
           expectedValue,

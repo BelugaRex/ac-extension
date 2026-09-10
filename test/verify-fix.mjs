@@ -2003,7 +2003,10 @@ async function runTests() {
   assertPass(setTimerBody.includes('targetAt = 0')
       && setTimerBody.includes("action: 'setTimer'")
       && setTimerBody.includes('targetAt')
-      && contentSource.includes('setPagePowerOffTimer(msg.minutes, msg.targetAt, msg.allowLocalOnly === true)'),
+      && contentSource.includes('async function setPagePowerOffTimer(')
+      && contentSource.includes('requestedTargetAt = 0')
+      && contentSource.includes('computePageTimerTarget(totalMinutes, Date.now(), requestedTargetAt)')
+      && /setPagePowerOffTimer\(\s*msg\.minutes,\s*msg\.targetAt,\s*msg\.allowLocalOnly === true/.test(contentSource),
     '9H-2: 智能半点绝对关机截止时间由 background 透传到 content，不退化为相对分钟');
   assertPass(smartBody.includes('planSmartOnAfterConfirmedOff(')
       && smartBody.includes('alignSmartModeNextTrigger(')
@@ -2176,15 +2179,37 @@ async function runTests() {
         && !persistedTimerMatch({ found: true, value: null, title: '06:22' }, '06:22'),
       '9M-6: 新鲜页持久化证明必须同时匹配 value/title，不能把单一本地信号当成成功');
   }
-  assertPass(backgroundSource.includes('continuedTargetAt - 60000')
+  assertPass(backgroundSource.includes('continuedTargetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS')
       && backgroundSource.includes("'smart-runthrough-continue'"),
-    'runThrough: 连轴转延续在保险丝引爆前 1 分钟重排 ac-smart');
+    'runThrough: 连轴转延续在保险丝引爆前留足整轮写入预算重排 ac-smart');
   assertPass(backgroundSource.includes('schedule.smartPlannedOnAt = plannedOnAt'),
     'runThrough: 退出补开锚点写入 schedule.smartPlannedOnAt');
-  assertPass(backgroundSource.includes('const offAlarmAt = schedule.offMinutes === 0'),
-    'runThrough: ON 启动按 off=0 把评估闹钟布在保险丝前 1 分钟');
+  assertPass(backgroundSource.includes('const offAlarmAt = schedule.offMinutes === 0')
+      && backgroundSource.includes('targetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS'),
+    'runThrough: ON 启动按 off=0 把评估闹钟布在保险丝前的完整写入预算处');
   assertPass(backgroundSource.includes("if (decision.runThrough === true)"),
     'runThrough: 天气决策落地时 30/0 不再被 Math.max(1,·) 钳成 30/1');
+  {
+    // 预算/超时/延展前置量三者必须自洽：content 预算 < 后台探针上限（留投递余量）、
+    // 探针上限覆盖隐藏页节流后的最坏写入（>39s 标称值），延展前置量 ≥ 探针上限，
+    // 且两侧预算常量一致（content 缺省值不得漂移）。
+    const constantOf = (source, name) => Number(
+      (source.match(new RegExp(`const ${name} = (\\d+);`)) || [])[1]
+    );
+    const writeTimeoutMs = constantOf(backgroundSource, 'PAGE_TIMER_WRITE_TIMEOUT_MS');
+    const writeBudgetMs = constantOf(backgroundSource, 'PAGE_TIMER_WRITE_BUDGET_MS');
+    const leadExtraMs = Number((backgroundSource.match(
+      /const PAGE_TIMER_RUNTHROUGH_LEAD_MS = PAGE_TIMER_WRITE_TIMEOUT_MS \+ (\d+);/
+    ) || [])[1]);
+    const contentBudgetMs = constantOf(contentSource, 'POWER_OFF_TIMER_DEFAULT_BUDGET_MS');
+    assertPass(writeBudgetMs >= 60000
+        && writeTimeoutMs > writeBudgetMs
+        && writeTimeoutMs >= writeBudgetMs + 10000
+        && leadExtraMs > 0
+        && writeTimeoutMs + leadExtraMs >= writeTimeoutMs + 30000
+        && contentBudgetMs === writeBudgetMs,
+      'budget: content 预算(≥39s 标称/40s 节流实测 + 余量) < 后台探针上限(+10s)，延展前置量 ≥ 上限+30s，两侧预算常量一致');
+  }
   const verificationStartForReload = backgroundSource.indexOf('async function verifyPageTimerPersistence(');
   const verificationEndForReload = backgroundSource.indexOf('\n// 关机定时器设置失败时', verificationStartForReload);
   const verifySectionForReload = verificationStartForReload >= 0 && verificationEndForReload > verificationStartForReload
@@ -4182,11 +4207,12 @@ return { reapplySmartSensitivityNow };`
   assertPass(contentSource.includes("pickerInput.getAttribute('title')")
       && contentSource.includes('const effectiveValue = value || title'),
     '11J: 内容脚本以用户实测的 title=HH:MM 作为 value 的刷新后兼容回退');
-  assertPass(contentSource.includes('async function typeTimeIntoPickerInput(input, value, allowLocalOnly = false)')
+  assertPass(contentSource.includes('async function typeTimeIntoPickerInput(input, value, allowLocalOnly = false, deadlineAt = 0)')
       && contentSource.includes('const POWER_OFF_TIMER_MAX_TYPING_ATTEMPTS = 3')
       && contentSource.includes('const POWER_OFF_TIMER_WHOLE_VALUE_FALLBACK_STAGES = new Set([')
+      && contentSource.includes('const POWER_OFF_TIMER_DEFAULT_BUDGET_MS = ')
       && contentSource.includes('async function typeOnceIntoPickerInput(')
-      && contentSource.includes('{ wholeValue = false, allowLocalOnly = false } = {}')
+      && contentSource.includes('{ wholeValue = false, allowLocalOnly = false, deadlineAt = 0 } = {}')
       && contentSource.includes('waitForConfirmedPowerOffTimerInput(value'),
     '11J-1: 页面定时器保留三次尝试、一次整串兜底，并委派稳定 live 控件确认');
 
@@ -4510,8 +4536,8 @@ return { reapplySmartSensitivityNow };`
     );
 
     return {
-      async run(allowLocalOnly = false) {
-        return runtime.setPagePowerOffTimer(34, targetAt, allowLocalOnly);
+      async run(allowLocalOnly = false, budgetMs = 0) {
+        return runtime.setPagePowerOffTimer(34, targetAt, allowLocalOnly, budgetMs);
       },
       getCurrentInput: () => controls[0]?.input || null,
       getVisibleDropdownCount: () => runtime.findVisiblePickerDropdowns().length,
@@ -4615,6 +4641,33 @@ return { reapplySmartSensitivityNow };`
       && boundedFailure11J.visibleDropdownCount === 99
       && boundedFailure11J.elapsedMs === 120000,
     '11J-3: 节点替换后回滚严格三次失败、零 OK 点击，并返回有界纯标量诊断字段');
+
+  // 写入预算：隐藏页被节流时不能拖到后台探针先超时，必须在预算内收口成
+  // budget-exhausted（带真实 attempt / elapsedMs），也不得再开新一轮输入尝试。
+  const budgetHarness11J = createPowerOffAfterHarness({
+    replacementMode: 'rollback',
+    rejectWholeValue: true
+  });
+  const budgetResult11J = await budgetHarness11J.run(false, 8000);
+  const budgetElapsedMs11J = budgetHarness11J.getElapsedMs();
+  assertPass(budgetResult11J.success === false
+      && budgetResult11J.failureStage === 'budget-exhausted'
+      && budgetResult11J.attempt <= 2
+      && budgetResult11J.elapsedMs === budgetElapsedMs11J
+      && budgetElapsedMs11J <= 8000
+      && budgetHarness11J.state.attemptCount < 3
+      && budgetHarness11J.state.okClickCount === 0
+      && /超出后台预算/.test(budgetResult11J.error),
+    '11J-4: 预算耗尽时在下一轮尝试前收口为 budget-exhausted，带真实 elapsedMs 且不超预算');
+
+  const noBudgetHarness11J = createPowerOffAfterHarness({
+    replacementMode: 'rollback',
+    rejectWholeValue: true
+  });
+  const noBudgetResult11J = await noBudgetHarness11J.run();
+  assertPass(noBudgetResult11J.failureStage === 'type-character'
+      && noBudgetHarness11J.state.attemptCount === 3,
+    '11J-5: 未下发预算时沿用缺省 70s 预算，仍是三次尝试的原行为');
 
   const ambiguousControlHarness11J = createPowerOffAfterHarness({ controlCount: 2 });
   const ambiguousControlResult11J = await ambiguousControlHarness11J.run();
@@ -7411,6 +7464,7 @@ return { reapplySmartSensitivityNow };`
     'console',
     'AC_PAGE',
     'PAGE_TIMER_WRITE_TIMEOUT_MS',
+    'PAGE_TIMER_WRITE_BUDGET_MS',
     `${sharedPredicateAtomsSource17}\n${pageTimerRecoverySource17}; return { setPageTimer };`
   );
 
@@ -7529,7 +7583,8 @@ return { reapplySmartSensitivityNow };`
       async () => { calls17.refreshes += 1; return { id: 2 }; },
       quietConsole,
       exactHome17,
-      60000
+      60000,
+      Number((backgroundSource.match(/const PAGE_TIMER_WRITE_BUDGET_MS = (\d+);/) || [])[1]) || 70000
     );
     return {
       calls: calls17,
