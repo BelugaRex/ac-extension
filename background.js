@@ -4726,6 +4726,17 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
             console.log(`[AC扩展] badge-tick: 已同步 nextTriggerAt ← live alarm (${new Date(triggerPlan.liveScheduledTime).toLocaleTimeString()})`);
           }
         }
+        // 保险丝引爆后清理过期证明：保险丝仍在未来时保留证明（角标/读数靠它显示
+        // 「运行到 HH:MM」），但过了引爆时刻必须清掉，否则诊断会一直挂着
+        // 「已写入目标 07:11」这类过去时刻（现场 2026-09-11 07:28 观测到）。
+        const armedFuseAt = Number(schedule.pageTimerTargetAt) || 0;
+        if (armedFuseAt > 0 && armedFuseAt <= Date.now()
+            && !isPageTimerProofFresh(schedule)) {
+          clearPageTimerProofState();
+          await persistSchedule('badge-tick-clear-expired-proof', {
+            syncFromLiveAlarm: false
+          });
+        }
       } catch (e) {
         console.warn('[AC扩展] badge-tick 同步失败:', e?.message);
         void appendDiagnosticLog('warn', 'alarm-badge-tick', e);

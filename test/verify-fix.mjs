@@ -4931,7 +4931,7 @@ return { reapplySmartSensitivityNow };`
     ? backgroundSource.slice(applyPwmPlanStart, applyPwmPlanEnd)
     : '';
   assertPass(applyPwmPlanBody.includes("if (plan?.proofAction === 'clear') clearPageTimerProofState();")
-      && countOccurrences(backgroundSource, 'clearPageTimerProofState();') === 8,
+      && countOccurrences(backgroundSource, 'clearPageTimerProofState();') === 9,
     '11L: planner proofAction 与 Smart/PWM 直接失效路径统一委派给 clearPageTimerProofState');
 
   const reconciliationSites = [
@@ -5648,8 +5648,18 @@ return { reapplySmartSensitivityNow };`
   console.log('\n\n=== 用例 14: 清晰与低干扰弹窗回归 ===\n');
 
   const popupSource = fs.readFileSync(path.join(ROOT, 'popup.js'), 'utf8');
+  const popupHtmlSource = fs.readFileSync(path.join(ROOT, 'popup.html'), 'utf8');
   const contentZhMessagesSource = fs.readFileSync(path.join(ROOT, '_locales', 'zh_CN', 'messages.json'), 'utf8');
   const contentEnMessagesSource = fs.readFileSync(path.join(ROOT, '_locales', 'en', 'messages.json'), 'utf8');
+  // 0.9.8 声称把标签改成「体感」，但当时漏改 locale，值（atIn）与标签（室内）一直不一致。
+  assertPass(/"smartModeTeq": \{ "message": "预估体感温度"/.test(contentZhMessagesSource)
+      && /"smartModeTeq": \{ "message": "Est\. apparent temp"/.test(contentEnMessagesSource)
+      && popupHtmlSource.includes('data-i18n="smartModeTeq"'),
+    'readout: 「预估体感温度」标签与读数 atIn 同源（中英一致）');
+  assertPass(backgroundSource.includes('badge-tick-clear-expired-proof')
+      && backgroundSource.includes('armedFuseAt > 0 && armedFuseAt <= Date.now()')
+      && backgroundSource.includes('!isPageTimerProofFresh(schedule)'),
+    'badge: 保险丝引爆后由分钟 tick 清理过期证明，不再长期挂着过去的「已写入目标」');
   assertPass(backgroundSource.includes('const armedFuseAt = Number(schedule.pageTimerTargetAt) || 0;')
       && backgroundSource.includes('if (armedFuseAt > fuseNow)')
       && backgroundSource.includes("color: '#16a34a' });")
