@@ -3155,6 +3155,32 @@ async function runSmartStep(alarmContext = {}) {
 
         schedule.pageTimerMinutes = armResult.actualDelayMinutes || timerMinutes;
         schedule.pageTimerTargetAt = armResult.targetAt;
+        // 布防值与 schedule 必须同源：typed retry / 晚唤醒用的是**非半点闹钟**，顶部
+        // 「按边界 apply 新鲜决策」不会执行，于是重试带着正确目标（marker 里记的绝对
+        // 时刻）布防，却把上一轮的 onMinutes/offMinutes 落盘。现场（2026-09-11 01:00）
+        // 因此出现「熔断 01:25（=25 分钟）但诊断 on=30min」；下一次评估又会按错误的
+        // onMinutes 选分支（分段周期被误判为连转，延展分支把补开推得更晚）。
+        // 以**实际布防目标**反推本轮真实时长（对半点与离格锚点都成立）：
+        const armedBoundaryAt = Number(plan.boundaryAt);
+        const armedTargetAt = Number(armResult.targetAt);
+        const armedDurationMinutes = Number.isSafeInteger(armedTargetAt)
+            && Number.isSafeInteger(armedBoundaryAt)
+            && armedBoundaryAt > 0
+            && armedTargetAt > armedBoundaryAt
+          ? Math.round((armedTargetAt - armedBoundaryAt) / 60000)
+          : 0;
+        if (armedDurationMinutes > 0) {
+          schedule.onMinutes = armedDurationMinutes;
+          schedule.offMinutes = Math.max(
+            0,
+            SMART_MODE.CYCLE_MINUTES - armedDurationMinutes
+          );
+        } else if (Number.isInteger(Number(plan.onMinutes))) {
+          schedule.onMinutes = Number(plan.onMinutes);
+          schedule.offMinutes = Number.isInteger(Number(plan.offMinutes))
+            ? Number(plan.offMinutes)
+            : SMART_MODE.CYCLE_MINUTES - Number(plan.onMinutes);
+        }
         schedule.pageTimerError = '';
         schedule.pageTimerRetryAt = 0;
         schedule.pageTimerRetryMinutes = 0;

@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.10 |
+| 版本 | 0.9.11 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.10 更新说明
+## 0.9.11 更新说明
+
+### 中文
+
+修复「已布防的关机时长」与后台记录的时长可能不同源的问题（现场表现为建议值与实际停机时刻对不上、停机时间被拉长）。现在每轮布防后都会把本轮实际使用的时长写回记录，读数、诊断与实际停机保持一致。
+
+### English
+
+Fixed a case where the armed shutdown duration could differ from the duration recorded in the background state (seen as the suggestion not matching the actual shutdown moment, with longer off periods). Every cycle now writes the duration it actually armed back into the state, so the readout, the diagnostics and the real shutdown stay in sync.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,8 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 Fixed an occasional break in continuous hot-night running: when the previous cycle ran intermittently and the next one needed to run continuously, the old build could postpone the restart by a full cycle (seen as "suggested 30/30 while the AC stayed off for 30 minutes"). It now resumes with the minimum compressor rest after the safety timer fires, and every cycle re-evaluates the next decision a full write budget ahead.
-
-## Previous release notes
 
 ### 中文
 
@@ -206,12 +214,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.10.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.11.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.10.zip`。
+2. 上传 `releases/ac-ust-v0.9.11.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

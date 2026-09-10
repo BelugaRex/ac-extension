@@ -2198,6 +2198,11 @@ async function runTests() {
       && backgroundSource.includes('if (nextDecision?.runThrough === true')
       && !backgroundSource.includes('!(runThroughCycle && canExtendFuse)'),
     'runThrough: 保险丝延展不了（跨档/晚唤醒/延展失败）又要求连转时，按最短停机尽快补开');
+  assertPass(backgroundSource.includes('const armedDurationMinutes =')
+      && backgroundSource.includes('Math.round((armedTargetAt - armedBoundaryAt) / 60000)')
+      && backgroundSource.includes('schedule.onMinutes = armedDurationMinutes;')
+      && backgroundSource.includes('布防值与 schedule 必须同源'),
+    'smart: 布防成功后按实际布防目标反推时长回写 schedule（typed retry 也必须同源）');
   assertPass(backgroundSource.includes("if (decision.runThrough === true)"),
     'runThrough: 天气决策落地时 30/0 不再被 Math.max(1,·) 钳成 30/1');
   {
