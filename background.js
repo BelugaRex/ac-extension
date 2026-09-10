@@ -542,6 +542,10 @@ const PAGE_TIMER_WRITE_TIMEOUT_MS = 80000;
 // 否则 runSmartStep 的延展门槛（fuseTargetAt - now >= PAGE_TIMER_WRITE_TIMEOUT_MS）
 // 会直接跳过延展，让压缩机在热夜中途停机。
 const PAGE_TIMER_RUNTHROUGH_LEAD_MS = PAGE_TIMER_WRITE_TIMEOUT_MS + 40000;
+// 连转决策在保险丝已无法延展时（跨档切到连转 / 晚唤醒 / 改写失败）尽快补开，但必须
+// 先让压缩机停够本设计既定的最短关闭窗（与「退出关闭窗天然 ≥5 分钟」一致），
+// 以保险丝引爆时刻为基准计时。
+const SMART_MIN_OFF_MS = 5 * 60000;
 const STORAGE_KEY = 'ac_schedule';
 const DIAGNOSTIC_LOG_KEY = 'ac_diagnostic_log';
 const DIAGNOSTIC_LOG_MAX_ENTRIES = 50;
@@ -3161,13 +3165,16 @@ async function runSmartStep(alarmContext = {}) {
 
         setSmartNextAction('off');
         schedule.smartPlannedOnAt = 0;
-        // 连轴转周期：ac-smart 闹钟放在页面关机保险丝引爆前，且必须给「改写保险丝」
-        // 留足完整一轮写入预算（PAGE_TIMER_RUNTHROUGH_LEAD_MS），否则到点只能跳过延展、
-        // 让压缩机在热夜中途停机。非连轴转周期仍在保险丝当刻交班。
-        const offAlarmAt = schedule.offMinutes === 0
-          && schedule.onMinutes === SMART_MODE.CYCLE_MINUTES
-          ? Math.max(now + 60000, targetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS)
-          : targetAt;
+        // ac-smart 在保险丝引爆前 PAGE_TIMER_RUNTHROUGH_LEAD_MS 评估下一边界决策。
+        // 这个前置量必须对**所有**周期生效，不能只在「本轮已是连转」时才提前：
+        // 占空比周期（如 24/6）的保险丝落在半点之外，若评估改在保险丝当刻，一旦闹钟
+        // 稍晚（SW 冷启动 / 系统刚被唤醒）延展闸门就因余量不足而跳过，而下一轮决策
+        // 恰好是连转时会被顺延到再下一个半点——一次热夜连转就被整段 30 分钟停机吃掉
+        // （2026-09-11 现场：00:30 保险丝引爆后空转至 01:00，建议值已是 30/30）。
+        const offAlarmAt = Math.max(
+          now + 60000,
+          targetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS
+        );
         await commitSmartAlarm(offAlarmAt, 'smart-off-boundary');
         return;
       }
@@ -3184,18 +3191,27 @@ async function runSmartStep(alarmContext = {}) {
         const runThroughCycle = schedule.onMinutes === SMART_MODE.CYCLE_MINUTES
           && Number(schedule.offMinutes) === 0;
         const fuseTargetAt = Number(schedule.pageTimerTargetAt) || 0;
+        // 本轮要重估的边界：保险丝前的评估闹钟（非常点）重估「即将到来的下一边界」；
+        // 若闹钟本身就是刚到达的半点（晚唤醒 / 保险丝当刻才被唤醒），必须重估这个边界
+        // 本身——否则决策被推到再下一个半点，整个周期白丢。
+        const arrivedBoundaryAt = boundaryAt > 0
+            && boundaryAt <= now + 1500
+            && boundaryAt + SMART_MODE.CYCLE_MINUTES * 60000 >= plan.nextTriggerAt
+          ? boundaryAt
+          : 0;
+        const evaluationBoundaryAt = arrivedBoundaryAt || plan.nextTriggerAt;
+        const nextDecision =
+          await applySmartDurationsForBoundary(evaluationBoundaryAt);
+        if (await abortStaleAutomation(
+          automationRevision,
+          'runSmartStep-runthrough-extend-active-hours-paused',
+          'smart'
+        )) return;
         // 保险丝改写最坏耗时 = content 写入预算（前台 39s / 隐藏页节流 ~62s）+ SW 冷启动；
         // 延展窗口必须覆盖整个写入超时，否则旧保险丝可能在改写中途引爆。
-        if (runThroughCycle
-            && fuseTargetAt - now >= PAGE_TIMER_WRITE_TIMEOUT_MS) {
+        const canExtendFuse = fuseTargetAt - now >= PAGE_TIMER_WRITE_TIMEOUT_MS;
+        if (runThroughCycle && canExtendFuse && !arrivedBoundaryAt) {
           const nextBoundaryAt = plan.nextTriggerAt;
-          const nextDecision =
-            await applySmartDurationsForBoundary(nextBoundaryAt);
-          if (await abortStaleAutomation(
-            automationRevision,
-            'runSmartStep-runthrough-extend-active-hours-paused',
-            'smart'
-          )) return;
           if (nextDecision?.runThrough === true) {
             const continuedTargetAt =
               nextBoundaryAt + SMART_MODE.CYCLE_MINUTES * 60000;
@@ -3229,7 +3245,7 @@ async function runSmartStep(alarmContext = {}) {
               );
               return;
             }
-            // 保险丝改写失败：原保险丝照常引爆（服务器关机），落入常规退出路径。
+            // 保险丝改写失败：原保险丝照常引爆（服务器关机），交给下方「尽快补开」。
           } else if (
             nextDecision?.valid === true
             && Number(nextDecision.onMinutes) > 0
@@ -3257,6 +3273,35 @@ async function runSmartStep(alarmContext = {}) {
             }
           }
           schedule.smartPlannedOnAt = 0;
+        }
+        // 决策要求整周期连转，但旧保险丝已经延展不了（跨档切到连转 / 目标边界已到 /
+        // 晚唤醒 / 延展尝试失败）：按压缩机最短停机尽快补开，而不是顺延到再下一个半点。
+        // 成功延展在上面已经 return，所以走到这里还要求连转就说明「这一轮没能延续」；
+        // 不这样做时，现场表现为「建议 30/30 却整段 30 分钟停机」。
+        if (nextDecision?.runThrough === true
+            && Number(nextDecision.onMinutes) > 0) {
+          const plannedOnAt = Math.max(
+            now + 1000,
+            fuseTargetAt + SMART_MIN_OFF_MS
+          );
+          const runThroughReopenPlan = planSmartOnAfterConfirmedOff(schedule, {
+            now,
+            confirmedOffAt: now,
+            plannedOnAt
+          });
+          if (runThroughReopenPlan.kind !== 'refuse') {
+            applySmartPlanState(runThroughReopenPlan);
+            schedule.smartPlannedOnAt = plannedOnAt;
+            schedule.smartClockPlannedAt = plannedOnAt;
+            schedule.smartOnBoundaryAt = 0;
+            clearPageTimerProofState();
+            replaceSmartRetryState();
+            await commitSmartAlarm(
+              runThroughReopenPlan.nextTriggerAt,
+              'smart-on-runthrough-reopen'
+            );
+            return;
+          }
         }
         // 关机时间（Power-off after）由 UST 服务器保证执行：只要已写入关机时间，学校
         // 一定会帮忙关机。此处无需读回 AC 状态确认、也无需补设 1 分钟安全定时器。

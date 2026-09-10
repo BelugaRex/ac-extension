@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.9 |
+| 版本 | 0.9.10 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,17 +23,25 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.9 更新说明
+## 0.9.10 更新说明
 
 ### 中文
 
-灵敏度滑块覆盖面加宽：同一温度下整体更冷（默认档位在 30°C 室外夜会进入整周期连转，热夜中档由 16/14 提到 20/10）；干湿夜差异仍按体感温度决定。页面定时器写入改为事件驱动并在固定预算内回话，网络/页面较慢时不再出现「写入超时」，冷气停机与再开更准时。
+修复热夜连续运行偶发中断：上一轮分段运行、下一轮需要连续运行时，旧版可能把恢复时间顺延整整一个周期（表现为「建议 30/30 却停机 30 分钟」）。现在会在安全定时器动作后按压缩机最短停机时间尽快恢复，并在每个周期都提前一个完整写入预算重估下一轮决策。
 
 ### English
 
-The sensitivity slider now covers a wider range and cools more at the same temperature: the default level runs the full cycle on a 30°C outdoor night, and hot-night mid-slider output rises from 16/14 to 20/10. Humid versus dry nights are still distinguished by the apparent temperature. Page-timer writes are now event-driven and always answer within a fixed budget, so slow networks or pages no longer produce write timeouts and shutdown/re-start timing stays accurate.
+Fixed an occasional break in continuous hot-night running: when the previous cycle ran intermittently and the next one needed to run continuously, the old build could postpone the restart by a full cycle (seen as "suggested 30/30 while the AC stayed off for 30 minutes"). It now resumes with the minimum compressor rest after the safety timer fires, and every cycle re-evaluates the next decision a full write budget ahead.
 
 ## Previous release notes
+
+### 中文
+
+灵敏度滑块覆盖面加宽：同一温度下整体更冷（默认档位在 30°C 室外夜会进入整周期连转，热夜中档由 16/14 提到 20/10）；干湿夜差异仍按体感温度决定。页面定时器写入改为事件驱动并在固定预算内回话，网络/页面较慢时不再出现「写入超时」。
+
+### English
+
+The sensitivity slider now covers a wider range and cools more at the same temperature: the default level runs the full cycle on a 30°C outdoor night, and hot-night mid-slider output rises from 16/14 to 20/10. Humid versus dry nights are still distinguished by the apparent temperature. Page-timer writes are now event-driven and always answer within a fixed budget, so slow pages no longer produce write timeouts.
 
 ### 中文
 
@@ -198,12 +206,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.9.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.10.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.9.zip`。
+2. 上传 `releases/ac-ust-v0.9.10.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

@@ -2184,9 +2184,20 @@ async function runTests() {
     'runThrough: 连轴转延续在保险丝引爆前留足整轮写入预算重排 ac-smart');
   assertPass(backgroundSource.includes('schedule.smartPlannedOnAt = plannedOnAt'),
     'runThrough: 退出补开锚点写入 schedule.smartPlannedOnAt');
-  assertPass(backgroundSource.includes('const offAlarmAt = schedule.offMinutes === 0')
-      && backgroundSource.includes('targetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS'),
-    'runThrough: ON 启动按 off=0 把评估闹钟布在保险丝前的完整写入预算处');
+  assertPass(backgroundSource.includes('const offAlarmAt = Math.max(')
+      && backgroundSource.includes('targetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS')
+      && !backgroundSource.includes('const offAlarmAt = schedule.offMinutes === 0'),
+    'runThrough: 评估闹钟对所有周期统一提前一个完整写入预算（跨档切连转也不落在保险丝当刻）');
+  assertPass(backgroundSource.includes('const evaluationBoundaryAt = arrivedBoundaryAt || plan.nextTriggerAt;')
+      && backgroundSource.includes('boundaryAt + SMART_MODE.CYCLE_MINUTES * 60000 >= plan.nextTriggerAt')
+      && backgroundSource.includes('await applySmartDurationsForBoundary(evaluationBoundaryAt);'),
+    'runThrough: 闹钟本身就是刚到达的半点时重估该边界本身，不把决策推到再下一个半点');
+  assertPass(backgroundSource.includes("'smart-on-runthrough-reopen'")
+      && backgroundSource.includes('const SMART_MIN_OFF_MS = 5 * 60000;')
+      && backgroundSource.includes('fuseTargetAt + SMART_MIN_OFF_MS')
+      && backgroundSource.includes('if (nextDecision?.runThrough === true')
+      && !backgroundSource.includes('!(runThroughCycle && canExtendFuse)'),
+    'runThrough: 保险丝延展不了（跨档/晚唤醒/延展失败）又要求连转时，按最短停机尽快补开');
   assertPass(backgroundSource.includes("if (decision.runThrough === true)"),
     'runThrough: 天气决策落地时 30/0 不再被 Math.max(1,·) 钳成 30/1');
   {
@@ -4910,7 +4921,7 @@ return { reapplySmartSensitivityNow };`
     ? backgroundSource.slice(applyPwmPlanStart, applyPwmPlanEnd)
     : '';
   assertPass(applyPwmPlanBody.includes("if (plan?.proofAction === 'clear') clearPageTimerProofState();")
-      && countOccurrences(backgroundSource, 'clearPageTimerProofState();') === 7,
+      && countOccurrences(backgroundSource, 'clearPageTimerProofState();') === 8,
     '11L: planner proofAction 与 Smart/PWM 直接失效路径统一委派给 clearPageTimerProofState');
 
   const reconciliationSites = [
