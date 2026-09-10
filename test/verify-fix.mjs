@@ -5648,19 +5648,23 @@ return { reapplySmartSensitivityNow };`
   console.log('\n\n=== 用例 14: 清晰与低干扰弹窗回归 ===\n');
 
   const popupSource = fs.readFileSync(path.join(ROOT, 'popup.js'), 'utf8');
+  const contentZhMessagesSource = fs.readFileSync(path.join(ROOT, '_locales', 'zh_CN', 'messages.json'), 'utf8');
+  const contentEnMessagesSource = fs.readFileSync(path.join(ROOT, '_locales', 'en', 'messages.json'), 'utf8');
   assertPass(backgroundSource.includes('const armedFuseAt = Number(schedule.pageTimerTargetAt) || 0;')
       && backgroundSource.includes('if (armedFuseAt > fuseNow)')
       && backgroundSource.includes("color: '#16a34a' });")
       && popupSource.includes('const fuseIsAhead = armedFuseAt > Date.now();')
       && popupSource.includes("const countdownAction = fuseIsAhead ? 'off' : nextAction;"),
     'badge: 页面保险丝仍在未来时角标保持绿色并倒计时到停机时刻（popup 同源）');
-  assertPass(popupSource.includes('const observedAt = Number(weather?.observedAt) || 0;')
-      && popupSource.includes("t('smartModeWeatherLag', String(lagMinutes))")
-      && /"smartModeWeatherLag"/.test(fs.readFileSync(
-        path.join(ROOT, '_locales', 'zh_CN', 'messages.json'), 'utf8'))
-      && /"smartModeWeatherLag"/.test(fs.readFileSync(
-        path.join(ROOT, '_locales', 'en', 'messages.json'), 'utf8')),
-    'readout: 「数据更新」优先显示源数据观测时刻并标注延迟（中英文案齐备）');
+  // 用户口径（2026-09-11）：读数显示**触发更新的时刻**，不显示源观测时刻与延迟——
+  // 后者会让用户困惑。观测时刻只存进 storage 供诊断/取证。
+  assertPass(popupSource.includes('const fetchedAt = Number(weather?.fetchedAt) || 0;')
+      && popupSource.includes('天气数据更新时间 = **我们这次拉取（触发更新）的时刻**')
+      && !popupSource.includes('smartModeWeatherLag')
+      && !popupSource.includes('const stampAt = observedAt > 0 ? observedAt : fetchedAt;')
+      && !contentZhMessagesSource.includes('smartModeWeatherLag')
+      && !contentEnMessagesSource.includes('smartModeWeatherLag'),
+    'readout: 「数据更新」显示触发更新的时刻，不显示源观测时刻/延迟');
   assertPass(popupHtml.includes('id="statusAnnouncement" role="status" aria-live="polite"')
       && popupHtml.includes('role="region" aria-labelledby="acStateText"')
       && popupHtml.includes('id="diagnoseResult" role="region"'),

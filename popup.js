@@ -234,20 +234,15 @@ function renderSmartReadout(suggested, weather) {
     smartTeq.textContent = '--';
     smartTeq.classList.add('is-empty');
   }
-  // 天气数据更新时间：优先显示**源数据的观测时刻**（fetch 时刻只代表我们何时去拉，
-  // 天文台按 10 分钟一档发布且滞后十来分钟，二者相差可达半小时，容易误读）。
+  // 天气数据更新时间 = **我们这次拉取（触发更新）的时刻**。
+  // 刻意显示源数据的观测时刻会让用户困惑（天文台按 10 分钟一档发布且滞后十来分钟，
+  // 两个时刻能差半小时）：观测时刻只存进 storage 供诊断/取证，不上 UI。
   const fetchedAt = Number(weather?.fetchedAt) || 0;
-  const observedAt = Number(weather?.observedAt) || 0;
-  const stampAt = observedAt > 0 ? observedAt : fetchedAt;
-  if (stampAt > 0) {
-    const d = new Date(stampAt);
+  if (fetchedAt > 0) {
+    const d = new Date(fetchedAt);
     const hh = String(d.getHours()).padStart(2, '0');
     const mm = String(d.getMinutes()).padStart(2, '0');
     let text = `${hh}:${mm}`;
-    if (observedAt > 0) {
-      const lagMinutes = Math.max(0, Math.round((Date.now() - observedAt) / 60000));
-      text += ` (${t('smartModeWeatherLag', String(lagMinutes))})`;
-    }
     if (weather?.stale) text += ` (${t('smartModeWeatherStale')})`;
     smartUpdated.textContent = text;
     smartUpdated.classList.remove('is-empty');

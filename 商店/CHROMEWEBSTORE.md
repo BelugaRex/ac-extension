@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.13 |
+| 版本 | 0.9.14 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.13 更新说明
+## 0.9.14 更新说明
+
+### 中文
+
+「数据更新」时间按用户口径改回显示**我们触发更新的时刻**，并去掉「延迟」标注：显示气象数据自身的观测时刻容易让人误解数据过旧。
+
+### English
+
+The "data updated" time now shows the moment we triggered the refresh, and the lag annotation is removed: showing the weather data's own observation time made the data look stale and was confusing.
+
+## Previous release notes
 
 ### 中文
 
@@ -33,7 +43,13 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 
 Two status-display fixes: the toolbar badge no longer turns grey two minutes before the AC actually stops (it stays green and counts down to the shutdown moment, and the popup countdown now reads "auto off at HH:MM"); and the "data updated" line now shows the **observation time** of the weather data with its lag, instead of the time we last fetched it.
 
-## Previous release notes
+### 中文
+
+状态显示两处修正：空调实际停止前两分钟，角标不再提前变成灰色（现在会保持绿色并倒计时到停机时刻，弹窗主倒计时同步显示「将在 HH:MM 自动关闭」）；「数据更新」改为显示气象数据的**观测时刻**并标注延迟，不再把「我们上次拉取的时刻」当成数据时刻。
+
+### English
+
+Two status-display fixes: the toolbar badge no longer turns grey two minutes before the AC actually stops (it stays green and counts down to the shutdown moment, and the popup countdown now reads "auto off at HH:MM"); and the "data updated" line now shows the **observation time** of the weather data with its lag, instead of the time we last fetched it.
 
 ### 中文
 
@@ -238,12 +254,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.13.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.14.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.13.zip`。
+2. 上传 `releases/ac-ust-v0.9.14.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
