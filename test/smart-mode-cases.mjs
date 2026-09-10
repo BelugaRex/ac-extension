@@ -1,13 +1,13 @@
 import smartMode from '../smart-mode.js';
 
 export function runSmartModeCases(assertPass) {
-  // K 映射（档位 0→0.30，档位 10→1.30）
-  assertPass(Math.abs(smartMode.sensitivityToK(0) - 0.30) < 1e-9, 'smart: K(档位0)=0.30');
-  assertPass(Math.abs(smartMode.sensitivityToK(10) - 1.30) < 1e-9, 'smart: K(档位10)=1.30');
-  assertPass(Math.abs(smartMode.sensitivityToK(5) - 0.80) < 1e-9, 'smart: K(档位5)=0.80');
-  assertPass(smartMode.sensitivityToK(-1) === 0.30, 'smart: K 下限截断到 0.30');
-  assertPass(smartMode.sensitivityToK(11) === 1.30, 'smart: K 上限截断到 1.30');
-  assertPass(smartMode.sensitivityToK(undefined) === 0.30, 'smart: K 非法输入回退 0.30');
+  // K 映射（档位 0→0.50，档位 10→1.50，档位 5→1.00 即作者标定基准）
+  assertPass(Math.abs(smartMode.sensitivityToK(0) - 0.50) < 1e-9, 'smart: K(档位0)=0.50');
+  assertPass(Math.abs(smartMode.sensitivityToK(10) - 1.50) < 1e-9, 'smart: K(档位10)=1.50');
+  assertPass(Math.abs(smartMode.sensitivityToK(5) - 1.00) < 1e-9, 'smart: K(档位5)=1.00');
+  assertPass(smartMode.sensitivityToK(-1) === 0.50, 'smart: K 下限截断到 0.50');
+  assertPass(smartMode.sensitivityToK(11) === 1.50, 'smart: K 上限截断到 1.50');
+  assertPass(smartMode.sensitivityToK(undefined) === 0.50, 'smart: K 非法输入回退 0.50');
 
   const normalizeSmartSensitivity = smartMode.normalizeSmartSensitivity;
   assertPass(typeof normalizeSmartSensitivity === 'function',
@@ -49,38 +49,39 @@ export function runSmartModeCases(assertPass) {
     sensitivity: 5, temperature: 30,
     observations: [{ t: rtNight, c: 30 }], nowMs: rtNight
   });
-  assertPass(smartDefault.valid === true && smartDefault.runThrough !== true
-      && smartDefault.onMinutes === 21 && smartDefault.offMinutes === 9,
-    'smart: 默认场景 T_in=30 → 体感 35.8 → 需求 20.6 → 21/9（未过连转阈值）');
+  assertPass(smartDefault.valid === true && smartDefault.runThrough === true
+      && Math.abs(smartDefault.tRaw - 25.69) < 0.02
+      && smartDefault.onMinutes === 30 && smartDefault.offMinutes === 0,
+    'smart: 默认场景 T_in=30 → 体感 35.8 → 需求 25.7 → 连轴转 30/0（档位5 K=1.0）');
 
   const smartPrecise = smartMode.computeSmartOnMinutes({
     sensitivity: 10,
-    temperature: 26.5,
-    observations: [{ t: rtNight, c: 26.5 }],
+    temperature: 25,
+    observations: [{ t: rtNight, c: 25 }],
     nowMs: rtNight
   });
   assertPass(smartPrecise.valid === true
-      && Math.abs(smartPrecise.tRaw - 24.3) < 0.02
+      && Math.abs(smartPrecise.tRaw - 23.53) < 0.02
       && !Number.isInteger(smartPrecise.tRaw)
       && smartPrecise.onMinutes === 24
       && smartPrecise.offMinutes === 6,
     'smart: K/T_in/tRaw 保留浮点，仅最终 onMinutes 量化供显示与控制');
 
-  // 热夜 27°C：线性映射按比例给量（中档 16/14、低档 6/24，无直开线）
+  // 热夜 27°C：线性映射按比例给量（中档 20/10、低档 10/20，无直开线）
   const hotLineMid = smartMode.computeSmartOnMinutes({
     sensitivity: 5, temperature: 27,
     observations: [{ t: rtNight, c: 27 }], nowMs: rtNight
   });
   assertPass(hotLineMid.valid === true && hotLineMid.runThrough !== true
-      && hotLineMid.onMinutes === 16 && hotLineMid.offMinutes === 14,
-    'smart: 热夜 27°C 中档 → 16/14（线性映射按比例给量）');
+      && hotLineMid.onMinutes === 20 && hotLineMid.offMinutes === 10,
+    'smart: 热夜 27°C 中档 → 20/10（线性映射按比例给量）');
 
   const hotLineLow = smartMode.computeSmartOnMinutes({
     sensitivity: 0, temperature: 27,
     observations: [{ t: rtNight, c: 27 }], nowMs: rtNight
   });
-  assertPass(hotLineLow.onMinutes === 6 && hotLineLow.offMinutes === 24,
-    'smart: 热夜低档按比例少开（0.3×2×9.8 → 6/24）');
+  assertPass(hotLineLow.onMinutes === 10 && hotLineLow.offMinutes === 20,
+    'smart: 热夜低档按比例少开（0.5×2×9.8 → 10/20）');
 
   // 湿度进入决策：热夜线以下同温不同露点给出不同时长（Steadman 水汽压项）
   const humidSubLine = smartMode.computeSmartOnMinutes({
@@ -92,9 +93,9 @@ export function runSmartModeCases(assertPass) {
     observations: [{ t: rtNight, c: 26.5 }], nowMs: rtNight, dewPointC: 18
   });
   assertPass(humidSubLine.runThrough !== true
-      && humidSubLine.onMinutes === 17 && humidSubLine.offMinutes === 13
-      && drySubLine.onMinutes === 10 && drySubLine.offMinutes === 20,
-    'smart: 线下湿度仍影响时长（露点 26 → 17/13，露点 18 → 10/20）');
+      && humidSubLine.onMinutes === 21 && humidSubLine.offMinutes === 9
+      && drySubLine.onMinutes === 13 && drySubLine.offMinutes === 17,
+    'smart: 线下湿度仍影响时长（露点 26 → 21/9，露点 18 → 13/17）');
 
   const legacyPrecipitationOverrides = [
     { rainMm: -1 },
