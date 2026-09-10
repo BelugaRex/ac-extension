@@ -4207,6 +4207,69 @@ return { reapplySmartSensitivityNow };`
   assertPass(contentSource.includes("pickerInput.getAttribute('title')")
       && contentSource.includes('const effectiveValue = value || title'),
     '11J: 内容脚本以用户实测的 title=HH:MM 作为 value 的刷新后兼容回退');
+  {
+    // 速度不变量：等待必须事件驱动。隐藏写入页会把 setTimeout 压到 ≥1s，
+    // 一旦退回「固定 sleep / 纯定时轮询」，节流下的写入耗时就会成倍放大。
+    const typingStart = contentSource.indexOf('async function typeOnceIntoPickerInput(');
+    const typingEnd = contentSource.indexOf('\n// ----- 查找 AC 开关 DOM 元素 -----', typingStart);
+    const typingSection = typingStart >= 0 && typingEnd > typingStart
+      ? contentSource.slice(typingStart, typingEnd)
+      : '';
+    const observerStart = contentSource.indexOf('function createDomMutationWatcher(');
+    const observerEnd = contentSource.indexOf('async function waitForObservedCondition(', observerStart);
+    const observerSection = observerStart >= 0 && observerEnd > observerStart
+      ? contentSource.slice(observerStart, observerEnd)
+      : '';
+    assertPass(observerSection.includes('new Observer(')
+        && observerSection.includes('observer.observe(target,')
+        && observerSection.includes('childList: true')
+        && contentSource.includes('async function waitForObservedCondition(')
+        && contentSource.includes("typeof MutationObserver === 'function'"),
+      '11J-7: 事件驱动等待原语存在：MutationObserver 优先、拿不到时退回定时轮询');
+    assertPass(typingSection.length > 0
+        && !typingSection.includes('await sleep(')
+        && typingSection.includes('settleThen(')
+        && contentSource.includes('const POWER_OFF_TIMER_SETTLE_TIMEOUT_MS = ')
+        && contentSource.includes('const POWER_OFF_TIMER_CONFIRM_STABLE_MS = ')
+        && contentSource.includes('const POWER_OFF_TIMER_LOCATE_TIMEOUT_MS = '),
+      '11J-8: 键入链路不再有固定 sleep，改为 settleThen 事件驱动复查，OK 后不再固定等待');
+    const locateStart = contentSource.indexOf('let initialState = findPowerOffTimerControlState();');
+    const locateEnd = contentSource.indexOf('if (!initialState.control) {', locateStart);
+    const locateSection = locateStart >= 0 && locateEnd > locateStart
+      ? contentSource.slice(locateStart, locateEnd)
+      : '';
+    assertPass(locateSection.includes('waitForObservedCondition(')
+        && locateSection.includes('POWER_OFF_TIMER_LOCATE_TIMEOUT_MS')
+        && !locateSection.includes('await sleep('),
+      '11J-9: 定位阶段事件驱动等控件出现（慢页不再误报「未找到输入框」），且按剩余预算裁剪');
+    const confirmStart = contentSource.indexOf('async function waitForConfirmedPowerOffTimerInput(');
+    const confirmEnd = contentSource.indexOf('function setNativeInputValue(', confirmStart);
+    const confirmSection = confirmStart >= 0 && confirmEnd > confirmStart
+      ? contentSource.slice(confirmStart, confirmEnd)
+      : '';
+    assertPass(confirmSection.includes('waitForObservedCondition(')
+        && !confirmSection.includes('await sleep(')
+        && confirmSection.includes('stableWindowMs = POWER_OFF_TIMER_CONFIRM_STABLE_MS'),
+      '11J-10: 最终确认改为「事件驱动 + 稳定窗」，去掉 50ms 轮询');
+    const clickStart = contentSource.indexOf('async function clickUniquePowerOffPickerOk(');
+    const clickEnd = contentSource.indexOf('// ----- v0.5.10', clickStart);
+    const clickSection = clickStart >= 0 && clickEnd > clickStart
+      ? contentSource.slice(clickStart, clickEnd)
+      : '';
+    assertPass(clickSection.includes('waitForObservedCondition(')
+        && !clickSection.includes('await sleep(')
+        && clickSection.includes('buttons[0].click();'),
+      '11J-11: 唯一 enabled OK 的点击同样是事件驱动，且仍在确认唯一后才点击');
+    const stableStart = contentSource.indexOf('async function waitForStablePowerOffTimerControl(');
+    const stableEnd = contentSource.indexOf('function resolveLivePowerOffTimerControl(', stableStart);
+    const stableSection = stableStart >= 0 && stableEnd > stableStart
+      ? contentSource.slice(stableStart, stableEnd)
+      : '';
+    assertPass(stableSection.includes('waitForObservedCondition(')
+        && !stableSection.includes('await sleep(')
+        && stableSection.includes('previousControl?.input === control.input'),
+      '11J-12: 控件稳定判定保持「同一控件连续两次被看到」，但复查由事件驱动');
+  }
   assertPass(contentSource.includes('async function typeTimeIntoPickerInput(input, value, allowLocalOnly = false, deadlineAt = 0)')
       && contentSource.includes('const POWER_OFF_TIMER_MAX_TYPING_ATTEMPTS = 3')
       && contentSource.includes('const POWER_OFF_TIMER_WHOLE_VALUE_FALLBACK_STAGES = new Set([')

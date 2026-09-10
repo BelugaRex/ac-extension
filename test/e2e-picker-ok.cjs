@@ -19,7 +19,7 @@ const cases = [
   { name: '多个无法关联的下拉层拒绝提交', overlap: true, persistentOverlap: true, failure: 'select-ok' },
   { name: 'OK 一直禁用时明确失败', neverEnable: true, failure: 'select-ok' },
   { name: 'OK 未关闭选择器时不能伪报保存成功', stayOpen: true, failure: 'confirm-stable' },
-  { name: '后台每秒调度仍完成输入与 OK，动画帧暂停不阻塞', timerFloor: 1000 },
+  { name: '后台每秒调度仍完成输入与 OK，动画帧暂停不阻塞', timerFloor: 1000, maxMs: 8000 },
   { name: '后台每秒调度兼容输入框重建与 OK 延迟启用', timerFloor: 1000, enableDelay: 250, replaceInput: true },
   { name: '后台每秒调度时未关闭下拉层仍拒绝假成功', timerFloor: 1000, stayOpen: true, failure: 'confirm-stable' }
 ];
@@ -121,15 +121,23 @@ async function runCase(browser, options) {
     }, { dropdownHtml, options });
     await page.addScriptTag({ path: sourcePath });
     const targetAt = Math.ceil((Date.now() + 10 * 60000) / 60000) * 60000;
+    const startedAt = Date.now();
     const result = await page.evaluate(targetAt => new Promise(resolve => {
       globalThis.__pickerTestListener({ action: 'setTimer', minutes: 10, targetAt }, {}, resolve);
     }), targetAt);
+    const elapsedMs = Date.now() - startedAt;
     const state = await page.evaluate(() => ({
       ...globalThis.__pickerTestState,
       expanded: document.querySelector('.timer-row input').getAttribute('aria-expanded')
     }));
     assert.equal(state.enter, 0, '保存时不能派发 Enter');
     assert.equal(state.cells, 0, '键入后不能再点时间格覆盖输入');
+    // 速度守卫：等待必须事件驱动。只靠「每 50ms 轮询」时该节流用例需 ~11s，
+    // 改成「立即判定 + MutationObserver」后实测 ~3s；上限取 8s 留机器负载余量。
+    if (Number.isFinite(options.maxMs)) {
+      assert.ok(elapsedMs <= options.maxMs,
+        `节流下写入耗时 ${elapsedMs}ms 超出守卫上限 ${options.maxMs}ms`);
+    }
     if (options.failure) {
       assert.equal(result.success, false, JSON.stringify(result));
       assert.equal(result.failureStage, options.failure, JSON.stringify(result));
@@ -141,7 +149,7 @@ async function runCase(browser, options) {
       assert.equal(state.expanded, 'false', '保存后选择器必须关闭');
       if (options.enableDelay) assert.ok(state.clickedAt - state.changedAt >= options.enableDelay);
     }
-    console.log(`PASS ${options.name}`);
+    console.log(`PASS ${options.name} (${elapsedMs}ms)`);
   } finally {
     await page.close();
   }

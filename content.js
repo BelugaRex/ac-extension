@@ -450,6 +450,17 @@ const POWER_OFF_TIMER_DEFAULT_BUDGET_MS = 70000;
 const POWER_OFF_TIMER_MAX_BUDGET_MS = 120000;
 // 剩余预算低于该值时不再开启新一轮输入尝试（一轮尝试本身就要 ~11s）。
 const POWER_OFF_TIMER_MIN_ATTEMPT_BUDGET_MS = 8000;
+// 等待控件的下限/上限：隐藏写入页刚导航完时 React/AntD 还没渲染出 picker，
+// 只等 `status === 'complete'` 就发送写入会在慢页上误报「未找到输入框」。
+// 定位阶段改为事件驱动等控件出现，最多等这么多（仍受剩余预算裁剪）。
+const POWER_OFF_TIMER_LOCATE_TIMEOUT_MS = 15000;
+// React/AntD 应用一次输入事件所需的最短等待；事件驱动复查通常在几毫秒内就命中，
+// 这个上限只在「页面完全没有后续 DOM 变化」时兜底（此时本阶段本来也要失败）。
+const POWER_OFF_TIMER_SETTLE_TIMEOUT_MS = 400;
+// 最终确认要求的连续稳定时长。原先靠「OK 后固定 sleep(300) + 500ms 稳定窗」覆盖
+// 提交后 React 回退，改为事件驱动后把绝对覆盖范围直接写进稳定窗，避免固定等待
+// 被隐藏页的 1s 定时器下限放大。
+const POWER_OFF_TIMER_CONFIRM_STABLE_MS = 800;
 
 // 预算剩余时间（无预算时返回上限，等价于原行为）。
 function budgetedTimeoutMs(deadlineAt, maxMs) {
@@ -461,6 +472,131 @@ function budgetedTimeoutMs(deadlineAt, maxMs) {
 function budgetExhausted(deadlineAt, minimumMs) {
   return Number(deadlineAt) > 0
     && Number(deadlineAt) - Date.now() < Math.max(0, Number(minimumMs) || 0);
+}
+
+// MutationObserver 观察器：隐藏写入页被浏览器把 setTimeout 压到 ≥1s（甚至 1/min），
+// 轮询式等待会把每次复查放大成秒级；观察者回调是微任务，不受定时器节流影响。
+// 拿不到观察器（Node 夹具、旧环境）时返回 null，调用方退回定时轮询，语义不变。
+function createDomMutationWatcher(onMutate) {
+  const Observer = typeof MutationObserver === 'function' ? MutationObserver : null;
+  if (!Observer) return null;
+  const target = typeof document !== 'undefined'
+    ? (document.documentElement || document.body || null)
+    : null;
+  if (!target || typeof target.nodeType !== 'number') return null;
+  try {
+    const observer = new Observer(() => onMutate());
+    observer.observe(target, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      characterData: true
+    });
+    return observer;
+  } catch (_) {
+    return null;
+  }
+}
+
+// 事件驱动等待原语：先立即判定；随后由 DOM 变化触发复查，fallback 定时器只在
+// 完全没有变化时补位，timeoutMs 是总超时（不是每轮间隔）。
+//   probe() → { ok, signature? }  ok 为真且签名连续稳定 stableWindowMs 即成功；
+//   返回最后一次 probe 的完整结果（调用方据此构造既有 failure 对象）。
+async function waitForObservedCondition(
+  probe,
+  { timeoutMs = 3000, stableWindowMs = 0, pollIntervalMs = 50 } = {}
+) {
+  const totalMs = Math.max(0, Number(timeoutMs) || 0);
+  const stableMs = Math.max(0, Number(stableWindowMs) || 0);
+  const fallbackMs = Math.max(1, Number(pollIntervalMs) || 1);
+  const deadline = Date.now() + totalMs;
+  return new Promise((resolve) => {
+    let settled = false;
+    let observer = null;
+    let stableTimer = null;
+    let fallbackTimer = null;
+    let timeoutTimer = null;
+    let lastResult = null;
+    let stableSignature = '';
+    let stableSince = 0;
+    const cleanup = () => {
+      if (observer) {
+        try { observer.disconnect(); } catch (_) { /* 已断开 */ }
+        observer = null;
+      }
+      if (stableTimer) { clearTimeout(stableTimer); stableTimer = null; }
+      if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+      if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(lastResult);
+    };
+    const evaluate = () => {
+      if (settled) return;
+      if (Date.now() > deadline) {
+        finish();
+        return;
+      }
+      let result = null;
+      try { result = probe(); } catch (_) { result = null; }
+      if (result) lastResult = result;
+      const signature = result?.ok === true
+        ? String(result.signature === undefined ? 'ok' : result.signature)
+        : '';
+      if (stableMs <= 0) {
+        if (signature) finish();
+        return;
+      }
+      if (!signature) {
+        stableSignature = '';
+        stableSince = 0;
+        if (stableTimer) { clearTimeout(stableTimer); stableTimer = null; }
+        return;
+      }
+      if (signature !== stableSignature) {
+        stableSignature = signature;
+        stableSince = Date.now();
+        if (stableTimer) { clearTimeout(stableTimer); stableTimer = null; }
+      }
+      const elapsed = Date.now() - stableSince;
+      if (elapsed >= stableMs) {
+        finish();
+        return;
+      }
+      if (!stableTimer) {
+        // 稳定窗按 pollIntervalMs 分步复查（不是一个大计时器）：确认后短暂
+        // 回退/闪烁（React 重挂载）必须被观察到并重新计时；观察者已覆盖 DOM 变化，
+        // 这里的分步复查只在「等满窗口」期间少量发生。
+        stableTimer = setTimeout(() => {
+          stableTimer = null;
+          evaluate();
+        }, Math.max(0, Math.min(stableMs - elapsed, fallbackMs)));
+      }
+    };
+    // 先立即判定：真实时钟下省掉一次定时器往返；同步计时器夹具（虚拟时钟）
+    // 也不会让「总超时」抢在任何检查之前先触发。
+    evaluate();
+    if (settled) return;
+    observer = createDomMutationWatcher(evaluate);
+    // 观察者只对 DOM 变化作出反应，而「连续两次看到同一控件」这类判定需要时间推进；
+    // 因此始终补一条 fallback tick 链（观察者存在时是低速复查，不存在时就是原来的轮询）。
+    const tick = () => {
+      if (settled) return;
+      evaluate();
+      if (!settled) fallbackTimer = setTimeout(tick, fallbackMs);
+    };
+    fallbackTimer = setTimeout(tick, fallbackMs);
+    if (settled) return;
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      finish();
+      return;
+    }
+    timeoutTimer = setTimeout(finish, remainingMs);
+  });
 }
 
 function normalizePowerOffTimerDiagnosticText(value, maxLength) {
@@ -532,34 +668,42 @@ function createPowerOffTimerTypingFailure(failureStage, details = {}) {
 // 页面重渲染（session 重登录 / AC 状态切换 / billing 刷新）会让「Power-off after」
 // picker 短暂消失或重挂载，750ms 骑不过去；延长稳定等待到 5s，
 // 避免在页面尚未稳定时以「stabilize-control」过早放弃自动开启。
+// 事件驱动：仍然要求「同一个控件连续两次被看到」，但第二次复查由 DOM 变化或
+// fallback tick 触发，而不是固定 50ms 轮询。
 async function waitForStablePowerOffTimerControl(
   timeoutMs = 5000,
   pollIntervalMs = 50
 ) {
-  const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
-  const interval = Math.max(1, Number(pollIntervalMs) || 1);
   let previousControl = null;
   let lastState = findPowerOffTimerControlState();
-
-  while (Date.now() <= deadline) {
+  const result = await waitForObservedCondition(() => {
     const state = findPowerOffTimerControlState();
-    if (state.controlCount > 1) {
-      return createPowerOffTimerTypingFailure('locate-control', {
-        state,
-        retryable: false
-      });
-    }
-    if (state.control
-        && previousControl?.input === state.control.input
-        && previousControl?.picker === state.control.picker) {
-      return { success: true, ...state };
-    }
-    previousControl = state.control;
     lastState = state;
-    if (Date.now() >= deadline) break;
-    await sleep(interval);
+    if (state.controlCount > 1) {
+      return { ok: false, ambiguous: true, state };
+    }
+    const control = state.control;
+    const stable = !!control
+      && previousControl?.input === control.input
+      && previousControl?.picker === control.picker;
+    previousControl = control;
+    if (stable) {
+      return { ok: true, signature: 'stable-control', state, control };
+    }
+    return { ok: false, state };
+  }, { timeoutMs, pollIntervalMs });
+  if (result?.ok === true && result.control) {
+    return { success: true, ...result.state };
   }
-  return createPowerOffTimerTypingFailure('stabilize-control', { state: lastState });
+  if (result?.ambiguous === true) {
+    return createPowerOffTimerTypingFailure('locate-control', {
+      state: result.state || lastState,
+      retryable: false
+    });
+  }
+  return createPowerOffTimerTypingFailure('stabilize-control', {
+    state: result?.state || lastState
+  });
 }
 
 function resolveLivePowerOffTimerControl(
@@ -621,7 +765,7 @@ async function waitForConfirmedPowerOffTimerInput(
   {
     timeoutMs = 3000,
     pollIntervalMs = 50,
-    stableWindowMs = 500,
+    stableWindowMs = POWER_OFF_TIMER_CONFIRM_STABLE_MS,
     allowLocalOnly = false,
     visibleBefore = new Set(),
     openedDropdown = null,
@@ -629,15 +773,7 @@ async function waitForConfirmedPowerOffTimerInput(
     lastInput = null
   } = {}
 ) {
-  const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
-  const interval = Math.max(1, Number(pollIntervalMs) || 1);
   const requiredStableMs = Math.max(0, Number(stableWindowMs) || 0);
-  let stableInput = null;
-  let stableValue = '';
-  let stableTitle = '';
-  let stableAriaExpanded = '';
-  let stableVisibleDropdowns = [];
-  let stableSince = 0;
   let previousInput = lastInput;
   let replacements = inputReplacementCount;
   let lastState = findPowerOffTimerControlState();
@@ -645,7 +781,9 @@ async function waitForConfirmedPowerOffTimerInput(
   let lastTitle = '';
   let lastVisibleDropdownCount = findVisiblePickerDropdowns().length;
 
-  while (Date.now() <= deadline) {
+  // 事件驱动：签名必须连续稳定 stableWindowMs（由原语的单个稳定窗计时器保证），
+  // 复查由 DOM 变化触发，不再按 50ms 轮询。
+  const result = await waitForObservedCondition(() => {
     const state = findPowerOffTimerControlState();
     const input = state.control?.input || null;
     if (previousInput && input && previousInput !== input) replacements += 1;
@@ -657,7 +795,8 @@ async function waitForConfirmedPowerOffTimerInput(
     lastValue = rawValue;
     lastTitle = rawTitle;
     lastVisibleDropdownCount = visibleDropdowns.length;
-    if (state.controlCount === 1 && isPowerOffTimerConfirmationAccepted({
+    const ariaExpanded = input?.getAttribute?.('aria-expanded') || '';
+    const accepted = state.controlCount === 1 && isPowerOffTimerConfirmationAccepted({
       input,
       rawValue,
       rawTitle,
@@ -667,53 +806,41 @@ async function waitForConfirmedPowerOffTimerInput(
       visibleDropdowns,
       visibleBefore,
       openedDropdown
-    })) {
-      const ariaExpanded = input?.getAttribute?.('aria-expanded') || '';
-      const sameVisibleDropdowns = visibleDropdowns.length
-        === stableVisibleDropdowns.length
-        && visibleDropdowns.every(
-          (dropdown, index) => dropdown === stableVisibleDropdowns[index]
-        );
-      if (input !== stableInput
-          || rawValue !== stableValue
-          || rawTitle !== stableTitle
-          || ariaExpanded !== stableAriaExpanded
-          || !sameVisibleDropdowns) {
-        stableInput = input;
-        stableValue = rawValue;
-        stableTitle = rawTitle;
-        stableAriaExpanded = ariaExpanded;
-        stableVisibleDropdowns = [...visibleDropdowns];
-        stableSince = Date.now();
-      } else if (Date.now() - stableSince >= requiredStableMs) {
-        return {
-          success: true,
-          input,
-          inputReplacementCount: replacements,
-          visibleBefore,
-          openedDropdown,
-          ...getPowerOffTimerObservation(state)
-        };
-      }
-    } else {
-      stableInput = null;
-      stableValue = '';
-      stableTitle = '';
-      stableAriaExpanded = '';
-      stableVisibleDropdowns = [];
-      stableSince = 0;
-    }
-
-    if (Date.now() >= deadline) break;
-    await sleep(interval);
+    });
+    if (!accepted) return { ok: false, state, input, rawValue, rawTitle, visibleDropdowns };
+    return {
+      ok: true,
+      signature: [
+        rawValue,
+        rawTitle,
+        ariaExpanded,
+        visibleDropdowns.length,
+        visibleDropdowns.map(dropdown => dropdown?.id || dropdown?.className || 'dropdown').join('|')
+      ].join('\u0000'),
+      state,
+      input,
+      rawValue,
+      rawTitle,
+      visibleDropdowns
+    };
+  }, { timeoutMs, stableWindowMs: requiredStableMs, pollIntervalMs });
+  if (result?.ok === true && result.state) {
+    return {
+      success: true,
+      input: result.input,
+      inputReplacementCount: replacements,
+      visibleBefore,
+      openedDropdown,
+      ...getPowerOffTimerObservation(result.state)
+    };
   }
   return createPowerOffTimerTypingFailure('confirm-stable', {
-    state: lastState,
-    observedValue: lastValue,
-    observedTitle: lastTitle,
-    visibleDropdownCount: lastVisibleDropdownCount,
+    state: result?.state || lastState,
+    observedValue: result?.rawValue ?? lastValue,
+    observedTitle: result?.rawTitle ?? lastTitle,
+    visibleDropdownCount: result?.visibleDropdowns?.length ?? lastVisibleDropdownCount,
     inputReplacementCount: replacements,
-    retryable: lastState.controlCount <= 1
+    retryable: (result?.state || lastState).controlCount <= 1
   });
 }
 
@@ -739,7 +866,11 @@ async function typeTimeIntoPickerInput(input, value, allowLocalOnly = false, dea
   let totalReplacementCount = 0;
   let lastFailure = null;
   if (closePowerOffPickerDropdowns(input) > 0) {
-    await sleep(100);
+    // 收起残留下拉层后等它真的不可见，而不是固定 sleep(100)。
+    await waitForObservedCondition(
+      () => ({ ok: findVisiblePickerDropdowns().length === 0, signature: 'dropdowns-closed' }),
+      { timeoutMs: POWER_OFF_TIMER_SETTLE_TIMEOUT_MS }
+    );
   }
   const visibleDropdownsBefore = new Set(findVisiblePickerDropdowns());
 
@@ -840,9 +971,29 @@ async function typeOnceIntoPickerInput(
     liveInput.removeAttribute('readonly');
   };
   let currentControl = initialState.control;
+  // 每次派发事件后用「事件驱动复查」代替固定 sleep：先立即判定，React 一旦提交由
+  // MutationObserver 触发复查；仅当页面完全没有后续 DOM 变化时才等满上限。
+  // 返回最后一次 probe 的结果，调用方继续沿用原有 success/failure 语义。
+  // lastSeenInput 防止同一节点替换被多次复查重复计数（诊断字段必须保持有界准确）。
+  let lastSeenInput = currentControl.input;
+  const settleThen = async (probe, timeoutMs = POWER_OFF_TIMER_SETTLE_TIMEOUT_MS) => {
+    let last = null;
+    await waitForObservedCondition(() => {
+      last = probe(lastSeenInput);
+      // 失败结果不带元素引用，这里重新定位一次以便把「已替换过的节点」记下来；
+      // 否则同一个替换会被后续每次复查重复计数，诊断字段就不再是有界的真实值。
+      const observedInput = last?.control?.input
+        || findPowerOffTimerControlState().control?.input
+        || null;
+      if (observedInput) lastSeenInput = observedInput;
+      return { ok: last?.success === true, signature: 'settled' };
+    }, { timeoutMs });
+    return last;
+  };
 
   try {
     makeWritable(currentControl.input);
+    let live = null;
     if (currentControl.input.getAttribute('aria-expanded') !== 'true') {
       // AntD 的下拉层由 mousedown 打开；原生 click() 只触发 click 不触发 mousedown，
       // 对 readonly 输入框打不开下拉层。先派发 mousedown/mouseup 再 focus/click。
@@ -856,17 +1007,21 @@ async function typeOnceIntoPickerInput(
       }));
       currentControl.input.focus();
       currentControl.input.click();
-      await sleep(100);
+      live = await settleThen((previousInput) => resolveLivePowerOffTimerControl(
+        previousInput,
+        null,
+        diagnostics,
+        'open-picker'
+      ));
     } else {
       currentControl.input.focus();
+      live = resolveLivePowerOffTimerControl(
+        currentControl.input,
+        null,
+        diagnostics,
+        'open-picker'
+      );
     }
-
-    let live = resolveLivePowerOffTimerControl(
-      currentControl.input,
-      null,
-      diagnostics,
-      'open-picker'
-    );
     if (!live.success) return live;
     currentControl = live.control;
     makeWritable(currentControl.input);
@@ -891,13 +1046,12 @@ async function typeOnceIntoPickerInput(
       inputType: 'deleteContentBackward',
       data: null
     }));
-    await sleep(50);
-    live = resolveLivePowerOffTimerControl(
-      currentControl.input,
+    live = await settleThen((previousInput) => resolveLivePowerOffTimerControl(
+      previousInput,
       '',
       diagnostics,
       'clear-input'
-    );
+    ));
     if (!live.success) return live;
     currentControl = live.control;
 
@@ -917,13 +1071,12 @@ async function typeOnceIntoPickerInput(
         inputType: 'insertText',
         data: value
       }));
-      await sleep(50);
-      live = resolveLivePowerOffTimerControl(
-        currentControl.input,
+      live = await settleThen((previousInput) => resolveLivePowerOffTimerControl(
+        previousInput,
         value,
         diagnostics,
         'type-character'
-      );
+      ));
       if (!live.success) return live;
       currentControl = live.control;
     } else {
@@ -958,13 +1111,12 @@ async function typeOnceIntoPickerInput(
           inputType: 'insertText',
           data: char
         }));
-        await sleep(30);
-        live = resolveLivePowerOffTimerControl(
-          currentControl.input,
+        live = await settleThen((previousInput) => resolveLivePowerOffTimerControl(
+          previousInput,
           nextPrefix,
           diagnostics,
           'type-character'
-        );
+        ));
         if (!live.success) return live;
         currentControl = live.control;
         currentControl.input.dispatchEvent(new KeyboardEvent('keyup', {
@@ -984,13 +1136,12 @@ async function typeOnceIntoPickerInput(
     if (!live.success) return live;
     currentControl = live.control;
     currentControl.input.dispatchEvent(new Event('change', { bubbles: true }));
-    await sleep(30);
-    live = resolveLivePowerOffTimerControl(
-      currentControl.input,
+    live = await settleThen((previousInput) => resolveLivePowerOffTimerControl(
+      previousInput,
       value,
       diagnostics,
       'change'
-    );
+    ));
     if (!live.success) return live;
     currentControl = live.control;
     // 不再派发 Enter：rc-picker 的 Enter 在「本地输入」阶段就会触发 onOk 提交，
@@ -1015,12 +1166,12 @@ async function typeOnceIntoPickerInput(
         retryable: false
       });
     }
-    if (okResult.clicked) await sleep(300);
-
+    // OK 点击后不再固定 sleep：确认等待本身就是「已接受且稳定 500ms」的判定，
+    // 立即判定 + 观察者驱动已足够，固定等待只会被隐藏页放大成秒级。
     return waitForConfirmedPowerOffTimerInput(value, {
       timeoutMs: budgetedTimeoutMs(deadlineAt, 3000),
       pollIntervalMs: 50,
-      stableWindowMs: 500,
+      stableWindowMs: POWER_OFF_TIMER_CONFIRM_STABLE_MS,
       allowLocalOnly,
       visibleBefore: operationVisibleDropdownsBefore,
       openedDropdown: okResult.openedDropdown,
@@ -1133,14 +1284,21 @@ async function setPagePowerOffTimer(
     expectedValue = value;
 
     // 页面可能正处于重渲染（session 重登录 / AC 状态切换），此时「Power-off after」
-    // 区块会短暂消失（附近只剩 Power Consumption）。先短等待重试定位，再判定失败。
+    // 区块会短暂消失（附近只剩 Power Consumption）。刚导航完的隐藏写入页更要等
+    // React/AntD 把控件渲染出来：只等 `status === 'complete'` 会在慢页上误报
+    // 「未找到输入框」。这里事件驱动等控件出现，上限受剩余预算裁剪。
     let initialState = findPowerOffTimerControlState();
     if (!initialState.control && initialState.controlCount === 0) {
-      const locateDeadline = Date.now() + budgetedTimeoutMs(deadlineAt, 4000);
-      while (!initialState.control && Date.now() < locateDeadline) {
-        await sleep(200);
-        initialState = findPowerOffTimerControlState();
-      }
+      const located = await waitForObservedCondition(() => {
+        const state = findPowerOffTimerControlState();
+        if (state.control || state.controlCount > 1) {
+          return { ok: true, signature: 'control-visible', state };
+        }
+        return { ok: false, state };
+      }, {
+        timeoutMs: budgetedTimeoutMs(deadlineAt, POWER_OFF_TIMER_LOCATE_TIMEOUT_MS)
+      });
+      if (located?.state) initialState = located.state;
     }
     if (!initialState.control) {
       const labelHints = collectPowerOffTimerLabelHints();
@@ -1493,9 +1651,11 @@ async function clickUniquePowerOffPickerOk(
   visibleBefore,
   { timeoutMs = 3000, pollIntervalMs = 50 } = {}
 ) {
-  const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
+  // 事件驱动：下拉层一出现（DOM 变化）就立即复查并提交，不再按 50ms 轮询；
+  // 隐藏页的 1s 定时器下限因此不再放大等待。稳定的 ok 结果返回后原语立即收口，
+  // 所以点击只会在唯一 enabled OK 出现的那一次复查里发生。
   let lastResolved = resolvePowerOffPickerDropdown(control, visibleBefore);
-  while (Date.now() <= deadline) {
+  const settled = await waitForObservedCondition(() => {
     lastResolved = resolvePowerOffPickerDropdown(control, visibleBefore);
     if (!lastResolved.ambiguous && lastResolved.dropdown) {
       const visibleEnabledButtons = lastResolved.visible.flatMap(dropdown => Array.from(
@@ -1507,6 +1667,8 @@ async function clickUniquePowerOffPickerOk(
       if (visibleEnabledButtons.length === 1 && buttons.length === 1) {
         buttons[0].click();
         return {
+          ok: true,
+          signature: 'unique-ok',
           accepted: true,
           clicked: true,
           openedDropdown: lastResolved.openedDropdown,
@@ -1516,22 +1678,35 @@ async function clickUniquePowerOffPickerOk(
       if (visibleEnabledButtons.length > 1 || buttons.length > 1) {
         console.warn('[AC扩展] Power-off after 下拉层有多个 enabled OK，拒绝猜测');
         return {
+          ok: true,
+          signature: 'ambiguous-ok',
           accepted: false,
           clicked: false,
           openedDropdown: lastResolved.openedDropdown,
           visibleDropdownCount: lastResolved.visible.length
         };
       }
-    } else if (!lastResolved.ambiguous && !lastResolved.dropdown) {
+      return { ok: false };
+    }
+    if (!lastResolved.ambiguous && !lastResolved.dropdown) {
       return {
+        ok: true,
+        signature: 'no-dropdown',
         accepted: true,
         clicked: false,
         openedDropdown: null,
         visibleDropdownCount: lastResolved.visible.length
       };
     }
-    if (Date.now() >= deadline) break;
-    await sleep(pollIntervalMs);
+    return { ok: false };
+  }, { timeoutMs, pollIntervalMs });
+  if (settled?.ok === true) {
+    return {
+      accepted: settled.accepted === true,
+      clicked: settled.clicked === true,
+      openedDropdown: settled.openedDropdown ?? null,
+      visibleDropdownCount: settled.visibleDropdownCount ?? lastResolved.visible.length
+    };
   }
   console.warn('[AC扩展] Power-off after 下拉层在等待窗口内无法唯一提交 OK');
   return {
