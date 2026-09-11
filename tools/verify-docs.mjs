@@ -308,12 +308,16 @@ async function verifyVersionAgreement() {
     'manifest.json exposes a semver version', String(version));
   if (typeof version !== 'string') return;
 
+  // 必须按完整令牌匹配：`includes()` 会让 0.9.15 满足 0.9.1，于是 manifest 回退
+  // 到短版本号而文档残留长版本号时静默通过。前后禁止紧邻数字或点。
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const versionPattern = new RegExp(`(?<![\\d.])${escaped}(?![\\d.])`);
   for (const file of ['task_plan.md', 'progress.md']) {
     const source = await read(`${PLAN_DIR}/${file}`);
     check(
-      typeof source === 'string' && source.includes(version),
+      typeof source === 'string' && versionPattern.test(source),
       `${file} references the manifest version`,
-      `期望出现 ${version}`
+      `期望出现完整版本令牌 ${version}`
     );
   }
 }
@@ -330,7 +334,13 @@ async function verifyCommitDrift() {
     .map((source) => source.match(/`origin`\s*\*\*(\d+)\s*个提交/)?.[1])
     .filter((value) => value !== undefined)
     .map(Number);
-  if (stated.length === 0) return;
+  // 解析不到就报警告，不静默返回：静默空跑会让这条检查在被改写措辞后永久失效，
+  // 而它正是当初抓到「文档写 11、实际 12」的那条。
+  if (stated.length === 0) {
+    warn(false, 'stated unpushed commit count was parsed from the planning files',
+      '未匹配到「`origin` **N 个提交」句式，本项检查已失效');
+    return;
+  }
 
   const unique = [...new Set(stated)];
   warn(unique.length === 1, 'planning files agree on unpushed commit count', unique.join(' vs '));

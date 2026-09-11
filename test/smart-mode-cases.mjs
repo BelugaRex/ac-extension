@@ -470,4 +470,25 @@ export function runSmartModeCases(assertPass) {
         tau: tauRunThroughNext.value
       })?.offMinutes === 2.5,
     'smart-tau: 连轴转只是普通样本，(30+25)/2=27.5 → off=2.5，无需特判');
+
+  // 声明种子必须以 samples=0 传入，否则种子会被当成观测，首个实装值与它平均
+  // （10 + 0.5×(25−10) = 17.5），「首个实装值直接替换」的契约就失效了。
+  const tauSeededThenObserved = smartMode.updateSmartEquivalentOnMinutes({
+    previous: smartMode.SMART_MODE.EQUIVALENT_ON_SEED_MINUTES,
+    previousAtMs: 0,
+    samples: 0,
+    armedOnMinutes: 25,
+    nowMs: tauBoundary
+  });
+  assertPass(tauSeededThenObserved?.value === 25
+      && tauSeededThenObserved?.samples === 1,
+    'smart-tau: 声明种子(samples=0)后首个实装值直接替换，不与种子平均');
+  assertPass(smartMode.updateSmartEquivalentOnMinutes({
+    previous: 25,
+    previousAtMs: tauBoundary,
+    samples: 3,
+    armedOnMinutes: 15,
+    nowMs: tauBoundary + 30 * 60000
+  })?.value === 20,
+    'smart-tau: 有观测(samples>0)时正常平滑，samples 递增且取整');
 }

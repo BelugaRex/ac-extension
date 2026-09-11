@@ -492,8 +492,16 @@
     const previousSamples = finiteNumber(samples);
     const previousValue = finiteNumber(previous);
 
-    // 冷启动 / 坏状态：直接采用第一个实装值。
-    if (previousValue === null || previousValue <= 0) {
+    // 冷启动：直接采用第一个实装值。
+    // `samples === 0` 表示「这是声明种子，还没观测过」——必须显式判它，不能只
+    // 看值：种子（EQUIVALENT_ON_SEED_MINUTES）也是正数，按值判断会把种子误认成
+    // 观测，于是首个实装值与种子平均，违反「首个实装值直接替换」的契约。
+    // 未提供 samples 时保持旧行为（按值判断），不给既有调用方引入新的坑。
+    const seedOnly = previousSamples === 0;
+    const hasObservation = !seedOnly
+      && previousValue !== null
+      && previousValue > 0;
+    if (!hasObservation) {
       return { value: observed, updatedAtMs: now, samples: 1 };
     }
 
@@ -503,7 +511,7 @@
     return {
       value: previousValue + weight * (observed - previousValue),
       updatedAtMs: now,
-      samples: (previousSamples === null ? 0 : Math.max(0, previousSamples)) + 1
+      samples: Math.floor(previousSamples === null ? 0 : Math.max(0, previousSamples)) + 1
     };
   }
 
