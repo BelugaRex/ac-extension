@@ -139,6 +139,9 @@ function composeSyncPayload(schedule, now = Date.now()) {
   const clockPlannedAt = smartEnabled
     ? normalizePositiveTimestamp(schedule?.smartClockPlannedAt)
     : normalizePositiveTimestamp(schedule?.pwmClockPlannedAt)
+      // 迁移例外（有意保留）：旧版本 PWM 只有 alarmCreatedAt，payload 把它投影成
+      // pwmClockPlannedAt，让未升级的对端也能对齐；新版本机一律写 pwmClockPlannedAt。
+      // 这是唯一的运行态字段流出点，新增字段不得仿照。
       || normalizePositiveTimestamp(schedule?.alarmCreatedAt);
   const phase = {
     schemaVersion: SYNC_PHASE_SCHEMA_VERSION,
@@ -507,7 +510,9 @@ function computePageTimerAdoption(localSchedule, pageTimerInput, opts = {}) {
 
   const pageOffAt = parsed.targetMs;     // 页面定时器说"这个时刻关空调"
 
-  const { localTrigger, expectedTrigger } = computeExpectedTriggerFromPageTimer(localSchedule, pageOffAt, now);
+  const triggerCalc = computeExpectedTriggerFromPageTimer(localSchedule, pageOffAt, now);
+  if (!triggerCalc) return null;
+  const { localTrigger, expectedTrigger } = triggerCalc;
 
   // 无本地触发 → 直接采纳
   if (!localTrigger) {
@@ -522,10 +527,16 @@ function computePageTimerAdoption(localSchedule, pageTimerInput, opts = {}) {
 }
 
 // 提取（Fowler Extract Function）：由页面关机时刻推导期望的 PWM 触发边界（按 pwmState 映射到最近周期的关/开边界）。
+// 时长与 pwmPhaseDurations 同一口径：缺失/0/负数一律返回 null（采纳整体跳过），
+// 不伪造 60/60 或 1 分钟周期——page-timer 对齐宁可不动作，也不采信捏造几何。
 function computeExpectedTriggerFromPageTimer(localSchedule, pageOffAt, now) {
-  const onMinutes = Math.max(1, localSchedule.onMinutes || 60);
-  const offMinutes = Math.max(1, localSchedule.offMinutes || 60);
-  const cycleMs = (onMinutes + offMinutes) * 60000;
+  const onMinutes = Number(localSchedule.onMinutes);
+  const offMinutes = Number(localSchedule.offMinutes);
+  if (!Number.isFinite(onMinutes) || onMinutes <= 0
+      || !Number.isFinite(offMinutes) || offMinutes <= 0) return null;
+  const onMs = onMinutes * 60000;
+  const offMs = offMinutes * 60000;
+  const cycleMs = onMs + offMs;
   const localTrigger = Number(localSchedule.nextTriggerAt) || 0;
 
   // 根据 pwmState 决定 page timer 映射到什么
@@ -543,7 +554,7 @@ function computeExpectedTriggerFromPageTimer(localSchedule, pageOffAt, now) {
   // pwmState='on'：AC 正关（下一步开）
   // page timer "T关" → 之后的"OFF"持续 offMinutes → 下一轮"开"在 T + offMinutes
   // 按周期找最接近本地 nextTriggerAt 的"开"边界（确保在未来）
-  const baseOnAt = pageOffAt + offMinutes * 60000;
+  const baseOnAt = pageOffAt + offMs;
   if (!localTrigger) {
     let expectedTrigger = baseOnAt;
     while (expectedTrigger < now) expectedTrigger += cycleMs;

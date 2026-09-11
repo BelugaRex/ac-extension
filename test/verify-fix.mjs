@@ -493,6 +493,21 @@ async function runTests() {
   assertPass(smartMode.SMART_MODE.CYCLE_MINUTES === 30
       && smartPhase.smartPageTimerTargetAt(30, rtBoundary) === rtBoundary + 30 * 60000,
     'runThrough: 周期常量在 smart-phase 与 smart-mode 两侧同为 30 分钟');
+  // 跨文件等式（评审补钉）：ON_MAX 与半点边界谓词在 smart-phase / smart-mode
+  // 两侧各有实现，无法共享常量/函数，靠行为等式钉死，偏差立即变红。
+  assertPass(smartPhase.ON_MAX_MINUTES === smartMode.SMART_MODE.ON_MAX,
+    'runThrough: ON_MAX 在 smart-phase 与 smart-mode 两侧同为 25 分钟');
+  const halfHourProbeTs = [
+    new Date(2026, 0, 1, 1, 0, 0).getTime(),
+    new Date(2026, 0, 1, 1, 30, 0).getTime(),
+    new Date(2026, 0, 1, 1, 30, 0, 1).getTime(),
+    new Date(2026, 0, 1, 1, 30, 59).getTime(),
+    new Date(2026, 0, 1, 1, 31, 0).getTime(),
+    new Date(2026, 0, 1, 1, 7, 0).getTime()
+  ];
+  assertPass(halfHourProbeTs.every(ts =>
+      smartMode.isExactHalfHourBoundary(ts) === smartPhase.isSmartHalfHourBoundary(ts)),
+    'runThrough: 半点网格谓词在 smart-phase 与 smart-mode 两侧真值表一致');
   const rtPlannedOnAt = rtBoundary + 10 * 60000;
   const rtStartPlan = smartPhase.planSmartStep({
     enabled: true,
@@ -938,9 +953,10 @@ async function runTests() {
   // 5h: popup 布局防回归 —— 固定桌面面板宽度，避免 intrinsic/vw 初始布局竞态。
   const popupCss = fs.readFileSync(path.join(ROOT, 'popup.css'), 'utf8');
   const popupCssNoComments = popupCss.replace(/\/\*[\s\S]*?\*\//g, '');
-  assertPass(popupHtml.includes('<style media="not all">')
+  assertPass(!popupHtml.includes('<style media="not all">')
+      && !popupHtml.includes('<style')
       && /<link rel="stylesheet" href="popup\.css\?v=[^"]+">/.test(popupHtml),
-    'popup 停用遗留内联样式，并只加载新的实体 macOS 风格样式表');
+    'popup 不再携带停用的遗留内联样式块，只加载实体 macOS 风格样式表');
   assertPass(!/\d\s*vw\b|\d\s*vh\b/.test(popupCssNoComments),
     'popup.html 的 CSS 不使用 vw/vh 视口单位（防窗口塌陷回归）');
   assertPass(!/\d+\.\d+px\b/.test(popupCssNoComments),
@@ -1931,16 +1947,17 @@ async function runTests() {
       && pageConfirmSource.includes('window.prompt = function(message, defaultValue'),
     '9G-1: 主世界保留原生 confirm/alert/prompt 自动接管与幂等守卫');
   // 主世界 toggle 握手异常也必须回包：否则隔离世界静默等满超时拿到 null，
-  // 误触发后台刷新恢复。隔离世界超时也放宽到 90s 容纳慢异步 confirm + 最多 3 次点击。
+  // 误触发后台刷新恢复。隔离世界超时放宽到 110s——严格大于主世界最坏 3 轮 ≈90s，
+  // 超时必须晚于主世界派发最终结果，不能先到时把结果吞成 null。
   assertPass(pageConfirmSource.includes('result = await requestACState(true, notAfterAt);')
       && pageConfirmSource.includes('主世界切换抛异常')
       && pageConfirmSource.includes('detail: { requestId, action, ...result }'),
     '9G-1A: 主世界 toggle 握手异常时仍回显失败结果，避免隔离世界拿到 null');
-  assertPass(contentSource.includes('requestMainWorldToggle(targetAction, 90000, notAfterAt)')
+  assertPass(contentSource.includes('requestMainWorldToggle(targetAction, 110000, notAfterAt)')
       && contentSource.includes('toggleACSwitch(action, msg.notAfterAt)')
       && contentSource.includes('notAfterAt !== 0 && !Number.isSafeInteger(notAfterAt)')
       && contentSource.includes('...(notAfterAt !== 0 ? { notAfterAt } : {})'),
-    '9G-1B: 隔离世界 toggle 保留 90s 握手，并把智能 ON 首分钟截止透传到主世界');
+    '9G-1B: 隔离世界 toggle 保留 110s 握手（严格大于主世界最坏 90s），并把智能 ON 首分钟截止透传到主世界');
   // 9G-2/3/4: 识别禁用开关——真实页面 onSwitchChange 的 disabled 门控
   // disabled=(remaining_balance_in_percentage<=0 || loading || balance<=0) && !free_mode。
   // 禁用时 button 不触发 click，主世界若继续点 3 次只会徒劳失败，须在点击前拦截并给出明确错误。
@@ -2831,7 +2848,7 @@ async function runTests() {
       && getStatusBody.includes('tabs.find(candidate => isACHomePageTab(candidate) && !candidate.discarded)')
       && getStatusBody.includes('[await getExactACHomeTab(controlTabId)]')
       && !getStatusBody.includes('tabs[0]')
-      && adoptTimerBody.includes('tabs.find(isACHomePageTab)')
+      && adoptTimerBody.includes('tabs.find(t => isACHomePageTab(t) && !t.discarded)')
       && !adoptTimerBody.includes('tabs[0]'),
     '9W: toggle/status/page-timer adoption 只选择精确 home；写路径缺失时创建隐藏 home');
     assertPass(backgroundSource.includes('async function sendMessageToExactACHome(')
@@ -4498,7 +4515,7 @@ return { reapplySmartSensitivityNow };`
 
   const powerOffTypingSource = extractSourceSection(
     contentSource,
-    'function sleep(ms) {',
+    'const POWER_OFF_TIMER_MAX_TYPING_ATTEMPTS = 3',
     '\n// ----- 查找 AC 开关 DOM 元素 -----',
     'Power-off after typing runtime'
   );
@@ -6580,6 +6597,7 @@ return { reapplySmartSensitivityNow };`
   );
   const createAlarmHarness16 = new Function(
     'chrome', 'isAutomationAllowed', 'appendDiagnosticLog', 'AUTOMATION_RUNTIME_ALARMS',
+    'PERSISTENT_ALARM_NAMES',
     `${createAlarmSource16}; return createAlarm;`
   );
   const runtimeAlarmCreates16 = [];
@@ -6600,7 +6618,8 @@ return { reapplySmartSensitivityNow };`
     runtimeAlarmChrome16,
     () => automationAllowed16,
     () => {},
-    new Set(['ac-pwm', 'ac-badge-tick', 'ac-watchdog'])
+    new Set(['ac-pwm', 'ac-badge-tick', 'ac-watchdog']),
+    new Set(['ac-pwm', 'ac-smart', 'ac-watchdog', 'ac-page-timer-retry', 'ac-active-boundary'])
   );
   const blockedPwmCreated16 = await createRuntimeAlarm16('ac-pwm', { delayInMinutes: 1 });
   const blockedBadgeCreated16 = await createRuntimeAlarm16('ac-badge-tick', { delayInMinutes: 1 });
@@ -7049,6 +7068,8 @@ return { reapplySmartSensitivityNow };`
     'updateSmartReadout', 'chrome', 'attachCachedActualStatus',
     'isAutomationPausedByActiveHours', 'getPopupAutomationAlarmName',
     `let pollCount = 0;
+    let refreshStatusInFlight = false;
+    let modeSwitchInFlight = false;
     ${refreshStatusBody12}; return refreshStatus;`
   )(
     false,
@@ -7529,11 +7550,13 @@ return { reapplySmartSensitivityNow };`
       && verifyBody.includes('shutdownRevision = null')
       && verifyBody.includes('isTimerBasedShutdownCurrent(shutdownRevision)'),
     '16Y: 暂停/停用关机拥有独立可失效 revision，恢复后旧验证与证明提交不能覆盖新 ON 周期');
-  assertPass(pageTimerRetryAlarmBody16.includes('if (isAutomationAllowed())')
+  assertPass(pageTimerRetryAlarmBody16.includes('isAutomationAllowed()')
+      && pageTimerRetryAlarmBody16.includes('retryOwnedByCurrentShutdown')
+      && pageTimerRetryAlarmBody16.includes('pageTimerRetryShutdownRevision === timerBasedShutdownRevision')
       && pageTimerRetryAlarmBody16.includes('clearSupersededTimerBasedShutdownRetry')
       && pageTimerRetryAlarmBody16.indexOf('clearSupersededTimerBasedShutdownRetry')
         < pageTimerRetryAlarmBody16.indexOf('requestTimerBasedShutdown('),
-    '16Y-1: 恢复自动控制后触发的旧关机 retry 只清理不重授权，时段外才继续安全停机');
+    '16Y-1: 无主/已被取代的关机 retry 恢复自动控制后只清理不重授权；手动关机重试按所有权照常执行');
 
   assertPass(backgroundSource.includes('async function cancelAutomaticOnRequests()')
       && resetDisabledAutomationRuntimeSource.includes('await cancelAutomaticOnRequests();')

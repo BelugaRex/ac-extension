@@ -3,6 +3,8 @@
 ## 0.9.20
 
 - 智能模式「预计可用至」接线：占空比不再取自每半点被天气决策重写的 `onMinutes/offMinutes`（把单轮建议当稳态外推，真实语料 1h/2h/4h 尾部误差 43%/69%/98%），改由稳态等效开启分钟标量 `smartEquivalentOn` 驱动——决策可用时以建议值播种，实际布防时长到手后按 `τ ← τ + a·(实装 on − τ)` 递推（O(1) 状态，随瘦化 schedule 搭车进 sync，跨设备按更新时刻 newer-wins 采纳）；popup 与 PWM 共用同一余额估算公式，估计状态缺失时自然隐藏，不显示「数据积累中」类标识。
+- 全插件复查加固（评审驱动）：init 恢复 schedule 后才确保 badge-tick 闹钟（此前默认态反而先清除它）；PWM 出错恢复不再用「从现在起的整间隔」覆盖已提交的下一相位闹钟；badge-tick 的 Smart 时钟同步加 revision 守卫；手动关机（automation 允许）的页面定时器重试按所有权照常执行，暂停/停用重试沿用旧门控；sync 合并 busy 期间丢弃的事件改为结束后补读一轮；smart 相位采纳先落盘再修时钟，避免被 storage 旧值回滚；popup 轮询单飞 + 模式切换期间不覆盖切换状态；隔离世界 toggle 握手放宽到 110s（严格大于主世界最坏 90s）；诊断日志剥离 content-script 报错里的 DOM 片段；toggleNow 的 action 白名单校验；关键自动化闹钟恢复请求 `persistAcrossSessions`（不支持的浏览器自动降级）。
+- 发布物与纯模块卫生：popup.html 移除 1180 行停用内联样式块；两个语言文件补齐 10 个诊断降级键并删除 15 个无引用键；剔除 content.js / page-confirm.js 死代码（`sleep`、`clickPowerOffTimeCells`、未用原生对话框绑定）；page-timer 相位采纳在时长非法时整体跳过，不再伪造 60/60 周期；`updateSmartEquivalentOnMinutes` 参数改名 `timeConstantMs`，并与 smart-phase 交叉钉死 ON_MAX 与半点网格谓词。
 - 后台标签收敛：后台最多保留一个精确空调页面——有固定的（pinned）优先保留固定页，否则保留最新打开的一个，其余自动关闭（用户契约 2026-09-12）。看门狗每 5 分钟兜底清理，覆盖回收闹钟被浏览器节流推迟时积压的多余标签。
 - 隐藏空调页创建原子化：读回验证页、定时器写入页、toggle 操作页三处各自为政的「开隐藏页 + 兜底回收闹钟」模式收敛为唯一工厂 `createHiddenHomeTab`，生产代码只允许一处标签创建；回收统一走 `scheduleHiddenTabCleanup`（verify-fix 17L 断言组钉住，反向验证先行）。
 

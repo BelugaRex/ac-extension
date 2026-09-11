@@ -1,8 +1,6 @@
 {
   "extName": { "message": "AC-UST" },
-  "extShortName": { "message": "AC-UST" },
   "extDesc": { "message": "PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter" },
-  "extActionTitle": { "message": "AC Timer Control" },
 
   "acLoading": { "message": "Loading…" },
   "acIdle": { "message": "Timer not enabled" },
@@ -20,7 +18,6 @@
   "modeNotSelected": { "message": "Not selected", "description": "Unselected state for an automation mode" },
   "modeChanging": { "message": "Switching mode…", "description": "Automation mode transition status" },
   "statusModeSaved": { "message": "Automation mode saved" },
-  "activeHoursWithin": { "message": "Active", "description": "Automatic control is currently within its global active-hours gate" },
   "activeHoursOutside": { "message": "Paused outside specified hours", "description": "Automatic control is paused by the optional operating-hour limit" },
   "activeHoursInvalid": { "message": "End time must be later than start time. For overnight pauses, set the same-day allowed interval instead.", "description": "Native form validation when active hours do not satisfy same-day start < end" },
   "helpTooltip": { "message": "Submit an issue / Feedback" },
@@ -42,10 +39,7 @@
   "smartModeWeatherStale": { "message": "cached" },
   "diagnoseResultLabel": { "message": "Doctor's checkup results" },
 
-  "scheduleHintClock": { "message": "ON at odd hours (1/3/5...23) · OFF at even hours (0/2/4...22). Turn on the timer toggle to start immediately." },
 
-  "btnTimedOn": { "message": "⏰ Timed On" },
-  "btnTimedOff": { "message": "⏹️ Timed Off" },
   "btnDiagnose": { "message": "Call the doctor" },
   "btnCopyDiag": { "message": "Copy medical record" },
   "copyDiagDone": { "message": "Doctor's checkup results copied to clipboard" },
@@ -63,7 +57,6 @@
   "actionOn": { "message": "ON" },
   "actionOff": { "message": "OFF" },
 
-  "countdownClock": { "message": "Next <strong>$1:00</strong> → $2" },
   "countdownCaption": { "message": "min until auto $1" },
   "countdownSoon": { "message": "Auto $1 soon" },
   "automaticOnUnconfirmed": { "message": "Auto ON not confirmed" },
@@ -73,10 +66,7 @@
   "balanceEstimateTitle": { "message": "Estimated availability with current cycle settings: $1" },
   "balanceEstimateUrgentTitle": { "message": "Alert: The AC balance is estimated to run out within 24 hours. Estimated availability with current cycle settings: $1" },
 
-  "statusClosing": { "message": "Turning off AC…" },
   "statusClosedOK": { "message": "Timer stopped, AC turned off" },
-  "statusClosedNoConfirm": { "message": "Timer stopped, but shutdown is not confirmed; please turn it off manually" },
-  "statusClosedNoResponse": { "message": "Timer stopped, but the shutdown command is not confirmed" },
   "statusOnOK": { "message": "Cycle timer is on" },
   "statusSmartOnOK": { "message": "Smart control is on" },
   "statusError": { "message": "Update failed" },
@@ -84,14 +74,12 @@
   "diagnoseInProgress": { "message": "The doctor is checking and attempting repairs…" },
   "diagnoseComplete": { "message": "The doctor has finished checking" },
   "diagnoseStorageRW": { "message": "storage read/write OK" },
-  "diagnoseEnabled": { "message": "schedule.enabled=true (automatic control active)" },
   "diagnoseMode": { "message": "mode=" },
   "diagnoseClockMode": { "message": "clockMode=" },
   "diagnoseClock": { "message": "clock" },
   "diagnoseInterval": { "message": "interval" },
   "diagnoseMissingTrigger": { "message": "storage missing absolute trigger time" },
   "diagnoseTriggerTime": { "message": "storage trigger time: " },
-  "diagnosePopHealed": { "message": " (popup self-healed)" },
   "diagnoseBgWriteback": { "message": " (BG writeback)" },
   "diagnosePwmExists": { "message": "ac-pwm alarm exists" },
   "diagnosePwmTrigger": { "message": " (fires: " },
@@ -123,7 +111,6 @@
   "diagnoseSWInitDone": { "message": "SW init done (started $1s ago, init $2s ago)" },
     "diagnoseTriMatch": { "message": "3-way match: live $1 = memory = storage = $2" },
     "diagnoseTriMismatch": { "message": "3-way check ($1): live=$2 memory=$3 storage=$4" },
-  "diagnosePopHealedSw": { "message": "popup self-healed storage (SW details unavailable, functions OK)" },
   "diagnoseBgRepairSw": { "message": "Background checks and repair attempts responded (getSwStatus details unavailable, functions OK)" },
   "diagnoseGetSwFailed": { "message": "getSwStatus background failed: " },
   "diagnoseGetSwAbnormal": { "message": "getSwStatus abnormal response: " },
@@ -133,7 +120,6 @@
   "diagnoseException": { "message": "Doctor checkup error: " },
   "diagnoseBrowser": { "message": "ℹ️ Browser: " },
   "diagnoseTime": { "message": "ℹ️ Checked at: " },
-  "diagnoseSelfHealFail": { "message": "Popup storage self-heal failed: " },
   "diagnoseEnabledPrefix": { "message": "schedule.enabled=" },
   "diagnoseOn": { "message": "automatic control active" },
   "diagnoseOff": { "message": "automatic control inactive" },
@@ -187,5 +173,15 @@
   "scheduleHintPinTab": { "message": "Please pin the UST AC page tab and keep it open, or the timer cannot control the AC." },
 
   "versionMismatch": { "message": "[AC-UST] Version mismatch: manifest=$1, source=$2. Please reload extension." },
-  "popupSelfHealFail": { "message": "popup self-heal storage failed: " }
+
+  "diagnoseFallbackSummary": { "message": "Popup main diagnostics unavailable; showing a read-only fallback report" },
+  "diagnoseFallbackCapturedError": { "message": "Captured Popup error: $1" },
+  "diagnoseFallbackNoCapturedError": { "message": "No Popup error event was captured before fallback activation" },
+  "diagnoseFallbackDocument": { "message": "Popup document: readyState=$1, visibility=$2, viewport=$3×$4, content=$5×$6" },
+  "diagnoseFallbackSchedule": { "message": "Safe schedule snapshot: $1" },
+  "diagnoseFallbackAlarmsMode": { "message": "ac-* alarms (current=$1): $2" },
+  "diagnoseFallbackHeartbeat": { "message": "storage heartbeat age: $1" },
+  "diagnoseFallbackSwMode": { "message": "Service Worker snapshot: initCompleted=$1, live $2=$3" },
+  "diagnoseFallbackSectionFailed": { "message": "$1 snapshot failed: $2" },
+  "diagnoseFallbackPartial": { "message": "Partial fallback report: no repair was attempted; copy it as-is for support" }
 }

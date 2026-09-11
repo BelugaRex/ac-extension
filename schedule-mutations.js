@@ -8,11 +8,6 @@
 })(typeof globalThis !== 'undefined' ? globalThis : self, function createScheduleMutations() {
   'use strict';
 
-  function setScheduleNextTrigger(scheduleState, nextTriggerAt, options = {}) {
-    const normalizedAt = Number(nextTriggerAt) > 0 ? Number(nextTriggerAt) : 0;
-    scheduleState.nextTriggerAt = normalizedAt;
-  }
-
   function setSchedulePwmClockIntent(scheduleState, nextTriggerAt, options = {}) {
     const previousAt = Number(scheduleState.nextTriggerAt) || 0;
     const normalizedAt = Number(nextTriggerAt) > 0 ? Number(nextTriggerAt) : 0;
@@ -130,7 +125,6 @@
   }
 
   return Object.freeze({
-    setScheduleNextTrigger,
     setSchedulePwmClockIntent,
     setScheduleSmartClockIntent,
     replaceSchedulePwmRetryState,

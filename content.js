@@ -222,7 +222,9 @@ async function getAuthoritativeACStatus() {
       : { ...status, balanceState: balance.state };
   };
 
-  const mainWorldStatus = await requestMainWorldStatus(3000);
+  // 主世界回等必须 < 背景读通道的 CONTENT_SCRIPT_READ_TIMEOUT_MS（1s）：
+  // 背景在 1s 即中止并重注入，content 等再久也送不出去，只会白白丢一次应答。
+  const mainWorldStatus = await requestMainWorldStatus(800);
   if (typeof mainWorldStatus?.isOn === 'boolean') {
     return withBalance({ ...mainWorldStatus, via: 'main-world' });
   }
@@ -316,7 +318,9 @@ function getACBalanceSnapshot() {
   requestMainWorldToggle.cancellationRevision = cancellationRevision;
   let mainWorldResult;
   try {
-    mainWorldResult = await requestMainWorldToggle(targetAction, 90000, notAfterAt);
+    // 110s > 主世界最坏 3 轮 ≈90s：超时必须严格大于主世界预算，
+    // 否则恰在主世界派发最终结果的瞬间这里先到时，误报 mainWorldResult=null。
+    mainWorldResult = await requestMainWorldToggle(targetAction, 110000, notAfterAt);
   } finally {
     if (requestMainWorldToggle.cancellationRevision === cancellationRevision) {
       requestMainWorldToggle.cancellationRevision = null;
@@ -433,10 +437,6 @@ function waitForSwitch(timeoutMs) {
   });
 }
 
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
 const POWER_OFF_TIMER_MAX_TYPING_ATTEMPTS = 3;
 const POWER_OFF_TIMER_WHOLE_VALUE_FALLBACK_STAGES = new Set([
   'type-character'
@@ -448,8 +448,10 @@ const POWER_OFF_TIMER_WHOLE_VALUE_FALLBACK_STAGES = new Set([
 // picker 夹具把定时器下限压到 1s（模拟隐藏页节流）后实测三次尝试失败 ≈ 40s。
 const POWER_OFF_TIMER_DEFAULT_BUDGET_MS = 70000;
 const POWER_OFF_TIMER_MAX_BUDGET_MS = 120000;
-// 剩余预算低于该值时不再开启新一轮输入尝试（一轮尝试本身就要 ~11s）。
-const POWER_OFF_TIMER_MIN_ATTEMPT_BUDGET_MS = 8000;
+// 剩余预算低于该值时不再开启新一轮输入尝试：单轮最坏 ≈11s（5s 稳定 + 3s OK +
+// 3s 确认），门槛必须 ≥ 单轮最坏值，否则最后一轮会跨过预算边界，以中途阶段
+// （select-ok/confirm-stable）上报而非 budget-exhausted，吃掉后台探针的余量。
+const POWER_OFF_TIMER_MIN_ATTEMPT_BUDGET_MS = 12000;
 // 等待控件的下限/上限：隐藏写入页刚导航完时 React/AntD 还没渲染出 picker，
 // 只等 `status === 'complete'` 就发送写入会在慢页上误报「未找到输入框」。
 // 定位阶段改为事件驱动等控件出现，最多等这么多（仍受剩余预算裁剪）。
@@ -1616,34 +1618,6 @@ function resolvePowerOffPickerDropdown(control, visibleBefore) {
     ambiguous: false,
     visible
   };
-}
-
-// 只读 picker 下打字不会更新 rc-picker 内部值，OK 提交的仍是空值；
-// 正确做法是像真实用户一样在下拉层点选时刻单元格（小时 + 分钟），再点 OK。
-// 结构未知时安全返回 false，不抛错、不猜测。
-function clickPowerOffTimeCells(control, visibleBefore, value) {
-  const resolved = resolvePowerOffPickerDropdown(control, visibleBefore);
-  if (resolved.ambiguous || !resolved.dropdown) return false;
-  const parts = String(value || '').split(':');
-  const hours = String(parts[0] || '').trim();
-  const minutes = String(parts[1] || '').trim();
-  if (!/^\d{1,2}$/.test(hours) || !/^\d{1,2}$/.test(minutes)) return false;
-  const columns = Array.from(
-    resolved.dropdown.querySelectorAll('.ant-picker-time-panel-column')
-  );
-  if (columns.length < 2) return false;
-  const findCell = (column, text) => Array.from(column.querySelectorAll('li')).find(
-    cell => {
-      const cellText = String(cell.textContent || '').trim();
-      return cellText === text || cellText === String(Number(text));
-    }
-  );
-  const hourCell = findCell(columns[0], hours);
-  const minuteCell = findCell(columns[1], minutes);
-  if (!hourCell || !minuteCell) return false;
-  hourCell.click();
-  minuteCell.click();
-  return true;
 }
 
 async function clickUniquePowerOffPickerOk(

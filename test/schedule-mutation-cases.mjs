@@ -1,7 +1,6 @@
 import scheduleMutations from '../schedule-mutations.js';
 
 const {
-  setScheduleNextTrigger,
   setSchedulePwmClockIntent,
   setScheduleSmartClockIntent,
   replaceSchedulePwmRetryState,
@@ -17,7 +16,6 @@ export function runScheduleMutationCases(assertPass) {
   assertPass(
     Object.keys(scheduleMutations).join(',')
       === [
-        'setScheduleNextTrigger',
         'setSchedulePwmClockIntent',
         'setScheduleSmartClockIntent',
         'replaceSchedulePwmRetryState',
@@ -38,67 +36,11 @@ export function runScheduleMutationCases(assertPass) {
 
   const originAt = 1_787_983_200_017;
   const targetAt = 1_787_983_440_000.25;
-  const schedule = {
-    nextTriggerAt: 0,
-    smartNextTriggerAt: 111,
-    smartClockPlannedAt: 222,
-    pwmClockPlannedAt: 333,
-    alarmCreatedAt: 444,
-    alarmDelayMinutes: 5,
-    pwmRetryKind: 'pwm-old',
-    pwmRetryBoundaryAt: 555,
-    pwmRetryScheduledAt: 666,
-    smartRetryKind: 'smart-old',
-    smartRetryBoundaryAt: 777,
-    smartRetryScheduledAt: 888,
-    pwmState: 'pwm-state'
-  };
   let nowReads = 0;
   const options = {
     toleranceMs: 1500,
     readNow: () => { nowReads += 1; return originAt; }
   };
-
-  setScheduleNextTrigger(schedule, targetAt, options);
-  assertPass(
-    schedule.nextTriggerAt === targetAt
-      && schedule.smartNextTriggerAt === 111
-      && schedule.smartClockPlannedAt === 222
-      && schedule.pwmClockPlannedAt === 333
-      && schedule.alarmCreatedAt === 444
-      && schedule.alarmDelayMinutes === 5
-      && schedule.pwmRetryKind === 'pwm-old'
-      && schedule.pwmRetryBoundaryAt === 555
-      && schedule.pwmRetryScheduledAt === 666
-      && schedule.smartRetryKind === 'smart-old'
-      && schedule.smartRetryBoundaryAt === 777
-      && schedule.smartRetryScheduledAt === 888
-      && schedule.pwmState === 'pwm-state'
-      && nowReads === 0,
-    'generic setter 只更新 nextTriggerAt，不读取 origin 或污染任一 namespace'
-  );
-
-  setScheduleNextTrigger(schedule, 0, {
-    ...options,
-    plannedAt: originAt
-  });
-  assertPass(
-    schedule.nextTriggerAt === 0
-      && schedule.smartNextTriggerAt === 111
-      && schedule.smartClockPlannedAt === 222
-      && schedule.pwmClockPlannedAt === 333
-      && schedule.alarmCreatedAt === 444
-      && schedule.alarmDelayMinutes === 5
-      && schedule.pwmRetryKind === 'pwm-old'
-      && schedule.pwmRetryBoundaryAt === 555
-      && schedule.pwmRetryScheduledAt === 666
-      && schedule.smartRetryKind === 'smart-old'
-      && schedule.smartRetryBoundaryAt === 777
-      && schedule.smartRetryScheduledAt === 888
-      && schedule.pwmState === 'pwm-state'
-      && nowReads === 0,
-    'generic setter 清除时仍只更新 nextTriggerAt，并忽略 plannedAt/readNow'
-  );
 
   const remoteOriginAt = originAt - 600_000;
   const pwmIntentSchedule = {

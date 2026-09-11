@@ -591,6 +591,11 @@ function normalizeDiagnosticMessage(error) {
   return message
     .replace(/(?:https?|chrome-extension):\/\/\S+/gi, '[url]')
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
+    // content-script 报错文本可能携带页面 DOM 片段：与 sanitizePageTimerFailureText
+    // 同规格剥离标签与 DOM 标识符，诊断日志不得写入 DOM（指北不变量）。
+    .replace(/<([a-z][\w-]*)\b[^>]*>[\s\S]{0,200}?<\/\1>/gi, '[redacted]')
+    .replace(/<[^>]{1,200}>/g, '[redacted]')
+    .replace(/\b(?:tabId|document|body|outerHTML|innerHTML)\b(?:\s*[:=]\s*\S+)?/gi, '[redacted]')
     .slice(0, DIAGNOSTIC_LOG_MAX_MESSAGE_LENGTH);
 }
 
@@ -652,6 +657,10 @@ let schedule = {
   pageTimerError: '',
   pageTimerRetryAt: 0,
   pageTimerRetryMinutes: 0,
+  // 重试闹钟归属的关机请求 revision（requestTimerBasedShutdown claim 值）：
+  // 0 = 无主（暂停/停用路径）。闹钟触发时据此区分「手动关机重试」与「已被
+  // 取代的旧重试」，不再只看 isAutomationAllowed()。仅本机运行态，不进 sync。
+  pageTimerRetryShutdownRevision: 0,
   smartOnBoundaryAt: 0,
   smartOffSafetyTimerUsed: false,
   smartRetryKind: '',
@@ -745,6 +754,17 @@ const AUTOMATION_RUNTIME_ALARMS = new Set([
   'ac-smart',
   'ac-badge-tick',
   'ac-watchdog'
+]);
+
+// 关键自动化闹钟：请求跨浏览器完整重启持久（Chrome 150+；createAlarm 内部
+// 对不支持的浏览器自动降级为普通闹钟）。badge-tick 每分钟自建、ac-smart-weather
+// 自愈、ac-close-tab-* 为临时回收闹钟，均不持久化。
+const PERSISTENT_ALARM_NAMES = new Set([
+  'ac-pwm',
+  'ac-smart',
+  'ac-watchdog',
+  'ac-page-timer-retry',
+  'ac-active-boundary'
 ]);
 
 const PWM_TRIGGER_STRICT_OPTIONS = Object.freeze({
@@ -945,6 +965,9 @@ function normalizeAutomationSchedule(state) {
   // 让下一次决策播种重新冷启动，而不是带着脏值外推「预计可用至」。
   if (!normalizeSmartEquivalentOnState(normalized.smartEquivalentOn)) {
     normalized.smartEquivalentOn = null;
+  }
+  if (!Number.isSafeInteger(Number(normalized.pageTimerRetryShutdownRevision))) {
+    normalized.pageTimerRetryShutdownRevision = 0;
   }
   if (!Number.isFinite(Number(normalized.smartNextTriggerAt))) {
     normalized.smartNextTriggerAt = 0;
@@ -1804,8 +1827,23 @@ async function createAlarm(name, info) {
       return false;
     }
 
-    const { persistAcrossSessions, ...safeInfo } = info || {};
-    await chrome.alarms.create(name, safeInfo);
+    const { persistAcrossSessions: requestedPersistence, ...safeInfo } = info || {};
+    // 关键自动化闹钟跨浏览器完整重启持久（Chrome 150+；不支持时降级重试，
+    // 由 init()/setupAlarms() 的 storage 真相源补建兜底）。
+    const wantsPersistence = requestedPersistence === true
+      || PERSISTENT_ALARM_NAMES.has(name);
+    let createdWithPersistence = false;
+    if (wantsPersistence) {
+      try {
+        await chrome.alarms.create(name, { ...safeInfo, persistAcrossSessions: true });
+        createdWithPersistence = true;
+      } catch (e) {
+        console.warn(`[AC扩展] ${name}: persistAcrossSessions 不受支持，降级为普通闹钟:`, e?.message);
+      }
+    }
+    if (!createdWithPersistence) {
+      await chrome.alarms.create(name, safeInfo);
+    }
     if (isAutomationRuntimeAlarm && !isAutomationAllowed()) {
       await chrome.alarms.clear(name);
       return false;
@@ -2101,7 +2139,7 @@ async function persistSchedule(reason = '', options = {}) {
 // 优雅降级：用户未登录浏览器同步 / sync 配额超限 / 企业策略禁用 → 异常被静默吞掉，
 // 行为退化为现有本地 storage 模式（无回归）。
 
-const _syncOpLock = { busy: false };
+const _syncOpLock = { busy: false, pending: false };
 
 // 把当前内存 schedule 瘦化后写入 chrome.storage.sync。
 // reason 用于日志。失败静默降级。
@@ -2252,6 +2290,11 @@ async function applySyncedPhase(remote, reason = '') {
             );
             if (alarmCreated === false) return false;
           } else {
+            // 先落盘采纳结果再修时钟：repair 内部会从 storage 重载 schedule，
+            // 不落盘会让旧相位覆盖刚写入内存的采纳值，远端意图被静默回滚。
+            await persistSchedule('sync-smart-phase-adopt', {
+              syncFromLiveAlarm: false
+            });
             await repairSmartScheduleClock();
           }
         } catch (e) {
@@ -2380,6 +2423,9 @@ async function applySyncedPhase(remote, reason = '') {
 // 传 explicitRemote 可跳过读取（onChanged 已传入 newValue）；否则从 sync store 读。
 async function tryAdoptSyncedState(reason = '', explicitRemote = null) {
   if (_syncOpLock.busy) {
+    // busy 期间到达的 onChanged 事件不能永久丢失：记下待补读，
+    // 当前轮结束后对 sync store 里的最新值再跑一轮采纳。
+    _syncOpLock.pending = true;
     console.log(`[AC扩展] sync 合并跳过（上次仍在处理）: ${reason}`);
     return false;
   }
@@ -2400,6 +2446,12 @@ async function tryAdoptSyncedState(reason = '', explicitRemote = null) {
   } finally {
     _syncOpLock.busy = false;
   }
+  if (_syncOpLock.pending) {
+    _syncOpLock.pending = false;
+    // 重读 sync store 最新值（被跳过事件的 newValue 未必是最新的）
+    return tryAdoptSyncedState(`${reason}::replay`, null);
+  }
+  return false;
 }
 
 // ----- v0.5.10: 页面定时器作为跨设备主同步通道 -----
@@ -2427,7 +2479,7 @@ async function tryAdoptPageTimer(reason = '') {
     const tabs = await chrome.tabs.query({ url: 'https://w5.ab.ust.hk/njggt/app/*' });
     if (!isAutomationOperationCurrent(automationRevision)
         || isCurrentPwmStepRunning()) return false;
-    const tab = tabs.find(isACHomePageTab);
+    const tab = tabs.find(t => isACHomePageTab(t) && !t.discarded);
     if (!tab?.id) return false;
 
     const result = await sendReadMessageToExactACHome(tab.id, { action: 'getPageTimer' });
@@ -2676,9 +2728,11 @@ async function init() {
 
     // 加载 i18n 翻译（SW 上下文也需用 t() 做角标/标题）
     await I18n.load();
-    // 最先确保 badge-tick alarm 存在（PWM 补检 + 角标 + SW 保活）
-    await createAlarm('ac-badge-tick', { delayInMinutes: 1 });
     await loadScheduleFromStorage();
+    // 最先确保 badge-tick alarm 存在（PWM 补检 + 角标 + SW 保活）。
+    // 必须在恢复 schedule 之后：badge-tick 属于 AUTOMATION_RUNTIME_ALARMS，
+    // 默认 schedule（enabled=false）会让 createAlarm 走清除分支，反而删掉闹钟。
+    await createAlarm('ac-badge-tick', { delayInMinutes: 1 });
     await recordControlAuditMissedWake('init');
     if (!isSmartAutomationEnabled()) await backfillNextTriggerAt(true);
     if (schedule.enabled && !isAutomationAllowed()) {
@@ -2688,8 +2742,6 @@ async function init() {
     // 如有 sync 数据则合并到本地 schedule，再 setupAlarms，保证本机闹钟从对齐相位出发。
     // 新装在另一台设备的扩展启动时会先采用主机的 nextTriggerAt，避免本地从默认值跑偏。
     await tryAdoptSyncedState('init');
-    // v0.5.10：page timer 已升为跨设备主同步通道（无论 pwmState 都会尝试对齐）
-    await tryAdoptPageTimer('init');
     await ensureOffscreen();
     startHeartbeat();
     // 尽早放行消息处理：setupAlarms 会跑 runSmartStep → setPageTimer 等页面操作，
@@ -2698,6 +2750,10 @@ async function init() {
     // runSmartStep 内部有 isCurrentSmartStepRunning/claimSmartStepOwnership 防重入，
     // 提前放行不会造成并发步骤冲突；initCompletedAt 仍在整段 init 结束后才标记。
     initResolve();
+    // v0.5.10：page timer 已升为跨设备主同步通道（无论 pwmState 都会尝试对齐）。
+    // 放在 initResolve 之后：其采纳分支可能触发 setPageTimer（最坏 80s 页面写入），
+    // 不能让 onMessage/onAlarm 排队等它；保持在 setupAlarms 之前完成对齐不变。
+    await tryAdoptPageTimer('init');
     await setupAlarms();
     await updateBadge();
     if (isAutomationAllowed()) {
@@ -4009,6 +4065,13 @@ async function schedulePageTimerRetry(minutes, reason = '') {
   const retryMinutes = Math.max(1, sanitizeMinutes(minutes, 1));
   schedule.pageTimerRetryMinutes = retryMinutes;
   schedule.pageTimerRetryAt = Date.now() + 60 * 1000;
+  // 记录该重试归属的关机请求——**仅限 automation 允许时的调度**（手动 OFF 等）：
+  // 这类重试的合法执行窗口与 automation 无关。暂停/停用路径（automation 禁止）
+  // 保持无主（0），沿用旧的 isAutomationAllowed 门控；automation 恢复后旧重试
+  // 仍只清理、由自动化步骤接管（16Y-1 契约）。
+  schedule.pageTimerRetryShutdownRevision = isAutomationAllowed()
+    ? timerBasedShutdownRevision
+    : 0;
   await chrome.alarms.clear('ac-page-timer-retry');
   await createAlarm('ac-page-timer-retry', { when: schedule.pageTimerRetryAt });
   console.warn(`[AC扩展] 页面定时器将于 1 分钟后重试（${retryMinutes} 分钟，${reason || '未说明原因'}）`);
@@ -4840,6 +4903,13 @@ async function runAutomationStepForAlarm(alarm) {
           && isAutomationAllowed()
           && pwmRuntimeRevision === pwmRuntimeRevisionAtDelivery + 1
           && isAutomationOperationCurrent(pwmRuntimeRevision, 'pwm')) {
+        // 步骤抛错前已成功提交下一相位闹钟时，恢复式重建会用「从现在起的整间隔」
+        // 覆盖已提交几何（fuse/步骤闹钟对齐全丢）——有未来 live alarm 就不重建。
+        const livePwmAfterThrow = await chrome.alarms.get('ac-pwm');
+        if (livePwmAfterThrow
+            && Number(livePwmAfterThrow.scheduledTime) > Date.now() + 1500) {
+          return;
+        }
         const automationRevision = pwmRuntimeRevision;
         const delay = Math.max(1, schedule.pwmState === 'on' ? schedule.onMinutes : schedule.offMinutes);
         const alarmCreated = await createPwmAlarmWithVerify(
@@ -4880,11 +4950,16 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
           : pwmRuntimeRevision;
         const liveAlarm = await getAutomationAlarm();
         if (isSmartAutomationEnabled()) {
-          if (getLiveAlarmEndMs(liveAlarm)) {
-              setSmartNextTriggerAt(liveAlarm.scheduledTime);
-            await persistSchedule('badge-tick-smart-sync', {
-              syncFromLiveAlarm: false
-            });
+          // revision 守卫与 PWM 分支对称：live alarm 读取与落盘之间隔着 await，
+          // 并发的 runSmartStep 提交新相位后，旧快照不得反向覆盖。
+          if (getLiveAlarmEndMs(liveAlarm)
+              && isAutomationOperationCurrent(automationRevision, 'smart')) {
+            setSmartNextTriggerAt(liveAlarm.scheduledTime);
+            if (isAutomationOperationCurrent(automationRevision, 'smart')) {
+              await persistSchedule('badge-tick-smart-sync', {
+                syncFromLiveAlarm: false
+              });
+            }
           }
         } else {
           const triggerPlan = await persistReconciledPwmTrigger(
@@ -4970,7 +5045,12 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   }
 
   if (alarm.name === 'ac-page-timer-retry') {
-    if (isAutomationAllowed()) {
+    // 所有权路由：重试属于当前关机请求（如手动 OFF，automation 允许）时照常
+    // 重试；只有「无主重试 + automation 允许」或「已被更新 claim 取代」才清除。
+    const retryOwnedByCurrentShutdown = Number(schedule.pageTimerRetryAt) > 0
+      && Number(schedule.pageTimerRetryShutdownRevision) > 0
+      && schedule.pageTimerRetryShutdownRevision === timerBasedShutdownRevision;
+    if (!retryOwnedByCurrentShutdown && isAutomationAllowed()) {
       await clearSupersededTimerBasedShutdownRetry();
       return;
     }
@@ -6131,6 +6211,14 @@ async function rememberBalanceMinutes(balanceMinutes) {
 }
 
 async function clearBalanceCache() {
+  // 已是空缓存时跳过 storage 写：popup 只读轮询（getSchedule full）也会走到这里，
+  // 每轮无条件 remove 会把只读快照变成 storage 写入方。
+  if (balanceCacheLoaded
+      && lastKnownBalanceMinutes === null
+      && !localBalanceCacheStored
+      && !sessionBalanceCacheStored) {
+    return;
+  }
   lastKnownBalanceMinutes = null;
   balanceCacheLoaded = true;
 
@@ -6864,6 +6952,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
     if (msg.type === 'toggleNow') {
+      // 白名单校验：异常值（undefined/拼写错误）绝不能落入 ON 分支点开空调
+      if (msg.action !== 'on' && msg.action !== 'off') {
+        sendResponse({ success: false, error: 'toggleNow: action 必须是 on/off' });
+        return;
+      }
       const result = await toggleNowAndSync(msg.action);
       sendResponse(result);
       return;

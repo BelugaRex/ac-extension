@@ -421,6 +421,7 @@ function isAutomationPausedByActiveHours(schedule, now = new Date()) {
   return currentMinutes < startMinutes || currentMinutes >= endMinutes;
 }
 
+let refreshStatusInFlight = false;
 async function refreshStatus() {
   if (IS_STATIC_PREVIEW) {
     updateCountdownDisplay(staticPreviewSchedule, {
@@ -430,46 +431,54 @@ async function refreshStatus() {
     return;
   }
 
+  // 单飞 + 切换门：上轮未返回不重入（SW 冷启动 >1s 时新旧快照会乱序覆盖）；
+  // 模式切换进行中不拉新快照，避免切拍间的旧状态与切换目标打架。
+  if (refreshStatusInFlight || modeSwitchInFlight) return;
+  refreshStatusInFlight = true;
   try {
-    const useLite = pollCount++ % 10 !== 0;
-    const msgType = useLite ? 'getScheduleLite' : 'getSchedule';
+    try {
+      const useLite = pollCount++ % 10 !== 0;
+      const msgType = useLite ? 'getScheduleLite' : 'getSchedule';
 
-    const [response, controlAudit] = await Promise.all([
-      chrome.runtime.sendMessage({ type: msgType }),
-      typeof readCurrentBuildControlAudit === 'function'
-        ? readCurrentBuildControlAudit()
-        : null
-    ]);
-
-    // getSchedule 正常返回 snapshot；异常时后台可能返回 { success:false, schedule }。
-    const schedule = response?.success === false && response?.schedule
-      ? response.schedule
-      : response;
-    if (!schedule || typeof schedule !== 'object') {
-      throw new Error('后台未返回有效 schedule');
-    }
-
-    // full、lite 都走同一合并规则：暂不可读沿用最近有效余额，明确非
-    // Charge Mode 才清除。这样 SW 重启或单次消息异常不会让 Est 闪退。
-    attachCachedActualStatus(schedule);
-
-    const alarm = await chrome.alarms.get(getPopupAutomationAlarmName(schedule));
-    updateCountdownDisplay(schedule, alarm, controlAudit);
-  } catch (e) {
-    const stored = await chrome.storage.local.get("ac_schedule");
-    if (stored.ac_schedule) {
-      const [controlAudit] = await Promise.all([
+      const [response, controlAudit] = await Promise.all([
+        chrome.runtime.sendMessage({ type: msgType }),
         typeof readCurrentBuildControlAudit === 'function'
           ? readCurrentBuildControlAudit()
           : null
       ]);
-      const fallbackSchedule = attachCachedActualStatus({ ...stored.ac_schedule });
-      const pausedByActiveHours = isAutomationPausedByActiveHours(fallbackSchedule);
-      fallbackSchedule._insideActiveHours = !pausedByActiveHours;
-      fallbackSchedule._automationPausedByActiveHours = pausedByActiveHours;
-      const alarm = await chrome.alarms.get(getPopupAutomationAlarmName(fallbackSchedule));
-      updateCountdownDisplay(fallbackSchedule, alarm, controlAudit);
+
+      // getSchedule 正常返回 snapshot；异常时后台可能返回 { success:false, schedule }。
+      const schedule = response?.success === false && response?.schedule
+        ? response.schedule
+        : response;
+      if (!schedule || typeof schedule !== 'object') {
+        throw new Error('后台未返回有效 schedule');
+      }
+
+      // full、lite 都走同一合并规则：暂不可读沿用最近有效余额，明确非
+      // Charge Mode 才清除。这样 SW 重启或单次消息异常不会让 Est 闪退。
+      attachCachedActualStatus(schedule);
+
+      const alarm = await chrome.alarms.get(getPopupAutomationAlarmName(schedule));
+      updateCountdownDisplay(schedule, alarm, controlAudit);
+    } catch (e) {
+      const stored = await chrome.storage.local.get("ac_schedule");
+      if (stored.ac_schedule) {
+        const [controlAudit] = await Promise.all([
+          typeof readCurrentBuildControlAudit === 'function'
+            ? readCurrentBuildControlAudit()
+            : null
+        ]);
+        const fallbackSchedule = attachCachedActualStatus({ ...stored.ac_schedule });
+        const pausedByActiveHours = isAutomationPausedByActiveHours(fallbackSchedule);
+        fallbackSchedule._insideActiveHours = !pausedByActiveHours;
+        fallbackSchedule._automationPausedByActiveHours = pausedByActiveHours;
+        const alarm = await chrome.alarms.get(getPopupAutomationAlarmName(fallbackSchedule));
+        updateCountdownDisplay(fallbackSchedule, alarm, controlAudit);
+      }
     }
+  } finally {
+    refreshStatusInFlight = false;
   }
 
   void updateSmartReadout();
@@ -572,14 +581,19 @@ function formatBalanceExhaustionAt(displayAt, locale) {
 function updateCountdownDisplay(schedule, alarm, controlAudit = null) {
   renderBalanceEstimate(schedule);
   idleDisplay.textContent = t('acIdle');
-  // 同步智能模式启用状态（跨设备 sync / 后台变更后保持 UI 一致；不覆盖灵敏度，避免拖动滑块时跳回）
-  if (schedule && typeof schedule.smartMode === 'object') {
+  // 同步智能模式启用状态（跨设备 sync / 后台变更后保持 UI 一致；不覆盖灵敏度，避免拖动滑块时跳回）。
+  // 模式切换进行中不写回：已在途的旧快照会把切换目标状态覆盖回去（闪烁/回跳），
+  // 切换完成的 finally 会用最终状态重渲 UI。
+  const modeSwitchSettled = !modeSwitchInFlight;
+  if (modeSwitchSettled && schedule && typeof schedule.smartMode === 'object') {
     currentSmartMode.enabled = !!schedule.smartMode.enabled;
   }
   const pausedByActiveHours = schedule?._automationPausedByActiveHours === true;
   if (!schedule || (!schedule.enabled && !pausedByActiveHours)) {
-    currentScheduleEnabled = false;
-    syncModeUI();
+    if (modeSwitchSettled) {
+      currentScheduleEnabled = false;
+      syncModeUI();
+    }
     // 定时未启用
     acDot.className = 'ac-dot off';
     acStateText.textContent = t('acOff');
@@ -590,8 +604,10 @@ function updateCountdownDisplay(schedule, alarm, controlAudit = null) {
     return;
   }
 
-  currentScheduleEnabled = true;
-  syncModeUI();
+  if (modeSwitchSettled) {
+    currentScheduleEnabled = true;
+    syncModeUI();
+  }
   idleDisplay.style.display = pausedByActiveHours ? 'flex' : 'none';
   countdownDisplay.style.display = pausedByActiveHours ? 'none' : 'flex';
   if (pausedByActiveHours) {

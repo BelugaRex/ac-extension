@@ -18,7 +18,8 @@
   }
 
   // 严格分钟转换：null / undefined / '' / 布尔一律非法，避免 `Number(null) === 0`
-  // 把「字段缺失」静默当成「0 分钟」。与 smart-mode.js 的 finiteNumber 同一约定。
+// 把「字段缺失」静默当成「0 分钟」。注意与 smart-mode.js 的 finiteNumber 不同：
+// 那边接受布尔（Number(true)=1），这里刻意拒绝——缺失字段绝不能被当成它。
   // 这个区别是实质的：off=0 现在表示「连轴转、duty=1」，缺字段绝不能被当成它。
   function finiteMinutes(value) {
     if (value === null || value === undefined || value === ''

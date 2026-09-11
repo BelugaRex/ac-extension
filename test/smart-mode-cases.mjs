@@ -414,7 +414,7 @@ export function runSmartModeCases(assertPass) {
     samples: 1,
     armedOnMinutes: 10,
     nowMs: tauBoundary + 3 * 60 * 60000,
-    tauMs: 3 * 60 * 60000
+    timeConstantMs: 3 * 60 * 60000
   });
   assertPass(Math.abs(tauDeltaT.value - (25 + (1 - Math.exp(-1)) * (10 - 25))) < 1e-9,
     'smart-tau: 给出 T 时按 Δt 取权重 1−e^(−Δt/T)，缺轮不会拉长时间常数');

@@ -36,10 +36,8 @@
   if (!window.__AC_EXTENSION_DIALOG_PATCHED__) {
     window.__AC_EXTENSION_DIALOG_PATCHED__ = true;
 
-    const originalConfirm = window.confirm.bind(window);
-    const originalAlert = window.alert.bind(window);
-    const originalPrompt = window.prompt.bind(window);
-
+    // 自动接管语义：confirm 恒 true、alert/prompt 静默关闭。原生实现不被
+    // 委派（不需要 original* 绑定），补丁一次性打上。
     window.confirm = function(message) {
       console.log('[AC扩展] 已自动确认原生 confirm 弹窗:', message);
       return true;

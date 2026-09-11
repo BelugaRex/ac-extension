@@ -458,7 +458,7 @@
   // 「等效每周期开启分钟数」，与 PWM 完全同构（见 SMART_MODE.EQUIVALENT_*）。
   //
   // 递归：τ ← τ + a·(实装 on − τ)
-  //   - a 缺省为固定 α（0.5）；给了 tauMs 则按 Δt 取 a = 1 − e^(−Δt/T)，
+  //   - a 缺省为固定 α（0.5）；给了 timeConstantMs 则按 Δt 取 a = 1 − e^(−Δt/T)，
   //     缺轮 / SW 睡死 / 时段外暂停都不会把时间常数悄悄拉长。
   //   - O(1) 状态：{ value, updatedAtMs, samples }，无需保留历史序列。
   //
@@ -477,7 +477,7 @@
     armedOnMinutes = null,
     nowMs = Date.now(),
     alpha = SMART_MODE.EQUIVALENT_ON_ALPHA,
-    tauMs = 0,
+    timeConstantMs = 0,
     cycleMinutes = SMART_MODE.CYCLE_MINUTES
   } = {}) {
     const cycle = finiteNumber(cycleMinutes);
@@ -506,7 +506,7 @@
     }
 
     const weight = resolveEquivalentOnWeight({
-      alpha, tauMs, previousAtMs, nowMs: now
+      alpha, timeConstantMs, previousAtMs, nowMs: now
     });
     return {
       value: previousValue + weight * (observed - previousValue),
@@ -516,8 +516,10 @@
   }
 
   // 递归权重：给了 T 就按 Δt 做指数衰减，否则用固定 α（并夹到 [0,1]）。
-  function resolveEquivalentOnWeight({ alpha, tauMs, previousAtMs, nowMs } = {}) {
-    const tau = finiteNumber(tauMs);
+  // 参数命名 timeConstantMs：这是等效 on 分钟递归自己的时间常数，与建筑热惯性的
+  // EWMA_TAU_MS 是两个量，不得复用 τ 符号（见指北命名纪律）。
+  function resolveEquivalentOnWeight({ alpha, timeConstantMs, previousAtMs, nowMs } = {}) {
+    const tau = finiteNumber(timeConstantMs);
     const previousAt = finiteNumber(previousAtMs);
     const now = finiteNumber(nowMs);
     if (tau !== null && tau > 0
@@ -545,6 +547,7 @@
 
   return {
     SMART_MODE,
+    isExactHalfHourBoundary,
     normalizeSmartSensitivity,
     sensitivityToK,
     vaporPressureFromDewPoint,

@@ -94,12 +94,6 @@
     return boundary + duration * MINUTE_MS;
   }
 
-  function hasMinimumOnRunway(targetAt, now) {
-    return Number.isFinite(Number(targetAt))
-      && Number.isFinite(Number(now))
-      && Number(targetAt) - Number(now) >= MIN_ON_RUNWAY_MINUTES * MINUTE_MS;
-  }
-
   function planSmartStep(schedule, opts = {}) {
     const now = smartPhaseNow(opts);
     if (!schedule?.enabled) return { kind: 'noop', reason: 'disabled' };
@@ -163,7 +157,7 @@
         nextTriggerAt: nextSmartHalfHourBoundary(startBoundaryAt)
       };
     }
-    if (now >= windowEndsAt || !hasMinimumOnRunway(targetAt, now)) {
+    if (now >= windowEndsAt || !hasMinimumSmartOnRunway(targetAt, now)) {
       return {
         kind: 'defer',
         reason: now >= windowEndsAt
