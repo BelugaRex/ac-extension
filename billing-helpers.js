@@ -25,11 +25,18 @@
 
     if (!Number.isFinite(balance) || balance < 0
         || !Number.isFinite(on) || on <= 0
-        || !Number.isFinite(off) || off <= 0
+        || !Number.isFinite(off) || off < 0
         || !Number.isFinite(nowMs) || nowMs < 0) {
       return null;
     }
 
+    // off === 0 是合法工况：智能模式满负荷时整周期连转（30/0，见
+    // smart-mode.js 的 runThrough）。此时 duty = 1，可用的墙钟时间就等于余额
+    // 本身——不需要特判，公式自然给出。旧守卫用 off <= 0 返回 null，恰好让
+    // 余额烧得最快的轮次隐藏「预计可用至」。
+    //
+    // 智能模式传的是等效 on 分钟 τ（τ = CYCLE × duty），与 PWM 同构：
+    //   estimateBalanceExhaustion({ onMinutes: τ, offMinutes: CYCLE − τ })
     const dutyCycle = on / (on + off);
     const usableWallMinutes = balance / dutyCycle;
     const estimatedAt = nowMs + usableWallMinutes * 60000;

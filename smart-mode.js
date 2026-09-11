@@ -58,7 +58,14 @@
     VAPOR_COEF: 0.33,                     // Steadman 水汽压系数（e 为 hPa）
     WIND_COEF: 0.7,                       // Steadman 风速系数（w 为 m/s）
     TEQ_OFFSET: -4,                       // Steadman 常数项
-    DEW_POINT_FALLBACK_C: 24              // 露点缺失时的夏季典型回退值（fail-open）
+    DEW_POINT_FALLBACK_C: 24,             // 露点缺失时的夏季典型回退值（fail-open）
+    // 等效 on 分钟（τ）：智能模式每轮 on 都在变，但「预计可用至」需要的是一个
+    // 稳态占空比。τ 定义为「等效每周期开启分钟数」，与 PWM 完全同构：
+    //   τ = CYCLE_MINUTES × duty
+    //   可用墙钟 = 余额 × CYCLE_MINUTES / τ    （与 PWM 的 (on+off)/on 同形）
+    // 故 billing-helpers.js 无需新增数学，只需把 τ 折算成 on/off 两个入参。
+    EQUIVALENT_ON_SEED_MINUTES: 10,       // 从未取到天气时的兜底（=「开15关30」之比）
+    EQUIVALENT_ON_ALPHA: 0.5              // 递归系数：τ ← τ + α·(实装 on − τ)
   });
 
   function clamp(value, min, max) {
@@ -445,6 +452,89 @@
     };
   }
 
+  // ===== 等效 on 分钟（τ）：智能模式的稳态占空比标量 =====
+  //
+  // 智能模式每轮 on 都在变，而「预计可用至」需要的是一个稳态占空比。τ 定义为
+  // 「等效每周期开启分钟数」，与 PWM 完全同构（见 SMART_MODE.EQUIVALENT_*）。
+  //
+  // 递归：τ ← τ + a·(实装 on − τ)
+  //   - a 缺省为固定 α（0.5）；给了 tauMs 则按 Δt 取 a = 1 − e^(−Δt/T)，
+  //     缺轮 / SW 睡死 / 时段外暂停都不会把时间常数悄悄拉长。
+  //   - O(1) 状态：{ value, updatedAtMs, samples }，无需保留历史序列。
+  //
+  // 种子规则（调用方决定）：
+  //   - 模型可用（decision.valid）→ 用 computeSmartOnMinutes 的当前输出当种子，
+  //     它与 τ 的稳态定义自洽，暂态≈0；且与标定是否已修正无关。
+  //   - 仅当从未取到天气（reason: 'invalid-weather'）→ 回退
+  //     SMART_MODE.EQUIVALENT_ON_SEED_MINUTES。
+  //   - 首个实装值到达时**直接替换**，不与种子平均：种子是声明值，不是观测值。
+  //
+  // 纯函数：不读写 storage、不碰 chrome.*；持久化与展示由调用方负责。
+  function updateSmartEquivalentOnMinutes({
+    previous = null,
+    previousAtMs = 0,
+    samples = 0,
+    armedOnMinutes = null,
+    nowMs = Date.now(),
+    alpha = SMART_MODE.EQUIVALENT_ON_ALPHA,
+    tauMs = 0,
+    cycleMinutes = SMART_MODE.CYCLE_MINUTES
+  } = {}) {
+    const cycle = finiteNumber(cycleMinutes);
+    const on = finiteNumber(armedOnMinutes);
+    const now = finiteNumber(nowMs);
+    if (cycle === null || cycle <= 0 || now === null || now < 0) return null;
+    // on === 0 表示「本轮不需要制冷」，是缺口而不是「需求为 0 分钟」：喂进去
+    // 会让单个空轮把 τ 砍半（α=0.5），故整条样本出局，等下一轮。
+    if (on === null || on <= 0) return null;
+
+    const observed = clamp(on, 0, cycle);
+    const previousSamples = finiteNumber(samples);
+    const previousValue = finiteNumber(previous);
+
+    // 冷启动 / 坏状态：直接采用第一个实装值。
+    if (previousValue === null || previousValue <= 0) {
+      return { value: observed, updatedAtMs: now, samples: 1 };
+    }
+
+    const weight = resolveEquivalentOnWeight({
+      alpha, tauMs, previousAtMs, nowMs: now
+    });
+    return {
+      value: previousValue + weight * (observed - previousValue),
+      updatedAtMs: now,
+      samples: (previousSamples === null ? 0 : Math.max(0, previousSamples)) + 1
+    };
+  }
+
+  // 递归权重：给了 T 就按 Δt 做指数衰减，否则用固定 α（并夹到 [0,1]）。
+  function resolveEquivalentOnWeight({ alpha, tauMs, previousAtMs, nowMs } = {}) {
+    const tau = finiteNumber(tauMs);
+    const previousAt = finiteNumber(previousAtMs);
+    const now = finiteNumber(nowMs);
+    if (tau !== null && tau > 0
+        && previousAt !== null && previousAt > 0
+        && now !== null && now > previousAt) {
+      return 1 - Math.exp(-(now - previousAt) / tau);
+    }
+    const fixed = finiteNumber(alpha);
+    return fixed === null ? SMART_MODE.EQUIVALENT_ON_ALPHA : clamp(fixed, 0, 1);
+  }
+
+  // 把 τ 折算成 estimateBalanceExhaustion 的两个入参，保证智能与 PWM 同源：
+  //   (τ + (CYCLE − τ)) / τ = CYCLE / τ = 1 / duty
+  // τ >= CYCLE（连轴转）时 off = 0，由 billing-helpers 的 duty = 1 分支接手。
+  function smartEquivalentCycleForEstimate({
+    tau,
+    cycleMinutes = SMART_MODE.CYCLE_MINUTES
+  } = {}) {
+    const cycle = finiteNumber(cycleMinutes);
+    const value = finiteNumber(tau);
+    if (cycle === null || cycle <= 0 || value === null || value <= 0) return null;
+    const onMinutes = clamp(value, 0, cycle);
+    return { onMinutes, offMinutes: cycle - onMinutes };
+  }
+
   return {
     SMART_MODE,
     normalizeSmartSensitivity,
@@ -455,6 +545,8 @@
     estimateIndoorTemperature,
     clampAndRoundOnMinutes,
     computeSmartOnMinutes,
+    updateSmartEquivalentOnMinutes,
+    smartEquivalentCycleForEstimate,
     prepareSmartWeatherDecision,
     consumeSmartWeatherDecision,
     consumeStoredSmartWeatherDecision,

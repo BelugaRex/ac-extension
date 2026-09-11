@@ -385,4 +385,89 @@ export function runSmartModeCases(assertPass) {
         weather: preparedWeather
       }) === null,
     'smart-plan: 缺失、错槽、旧 schema、陈旧/错误天气与未来时间全部拒绝');
+
+  // 等效 on 分钟（τ）：智能模式的稳态占空比标量，与 PWM 同构
+  //   可用墙钟 = 余额 × CYCLE / τ，τ = CYCLE × duty
+  const tauBoundary = new Date(2026, 8, 11, 10, 30, 0, 0).getTime();
+  const tauFirst = smartMode.updateSmartEquivalentOnMinutes({
+    armedOnMinutes: 25,
+    nowMs: tauBoundary
+  });
+  assertPass(tauFirst?.value === 25
+      && tauFirst?.samples === 1
+      && tauFirst?.updatedAtMs === tauBoundary,
+    'smart-tau: 冷启动直接采用第一个实装值，不与声明种子平均');
+
+  const tauSecond = smartMode.updateSmartEquivalentOnMinutes({
+    previous: tauFirst.value,
+    previousAtMs: tauFirst.updatedAtMs,
+    samples: tauFirst.samples,
+    armedOnMinutes: 15,
+    nowMs: tauBoundary + 30 * 60000
+  });
+  assertPass(Math.abs(tauSecond.value - 20) < 1e-9 && tauSecond.samples === 2,
+    'smart-tau: 固定 α=0.5 递归 τ=(25+15)/2=20，样本计数递增');
+
+  const tauDeltaT = smartMode.updateSmartEquivalentOnMinutes({
+    previous: 25,
+    previousAtMs: tauBoundary,
+    samples: 1,
+    armedOnMinutes: 10,
+    nowMs: tauBoundary + 3 * 60 * 60000,
+    tauMs: 3 * 60 * 60000
+  });
+  assertPass(Math.abs(tauDeltaT.value - (25 + (1 - Math.exp(-1)) * (10 - 25))) < 1e-9,
+    'smart-tau: 给出 T 时按 Δt 取权重 1−e^(−Δt/T)，缺轮不会拉长时间常数');
+
+  assertPass(smartMode.updateSmartEquivalentOnMinutes({
+    previous: 25,
+    previousAtMs: tauBoundary,
+    armedOnMinutes: 0,
+    nowMs: tauBoundary + 30 * 60000
+  }) === null
+      && smartMode.updateSmartEquivalentOnMinutes({
+        armedOnMinutes: null,
+        nowMs: tauBoundary
+      }) === null
+      && smartMode.updateSmartEquivalentOnMinutes({
+        armedOnMinutes: 20,
+        nowMs: -1
+      }) === null,
+    'smart-tau: on=0 与非法入参出局，单个空轮不得把 τ 砍半');
+
+  assertPass(smartMode.updateSmartEquivalentOnMinutes({
+    armedOnMinutes: 99,
+    nowMs: tauBoundary
+  })?.value === smartMode.SMART_MODE.CYCLE_MINUTES,
+    'smart-tau: 观测值夹到 [0, CYCLE]');
+
+  const tauMidCycle = smartMode.smartEquivalentCycleForEstimate({ tau: 24 });
+  const tauFullCycle = smartMode.smartEquivalentCycleForEstimate({ tau: 30 });
+  assertPass(tauMidCycle?.onMinutes === 24
+      && tauMidCycle?.offMinutes === 6
+      && tauFullCycle?.onMinutes === 30
+      && tauFullCycle?.offMinutes === 0
+      && smartMode.smartEquivalentCycleForEstimate({ tau: 0 }) === null
+      && smartMode.smartEquivalentCycleForEstimate({ tau: null }) === null,
+    'smart-tau: τ 折算为 (on, off) 入参，连轴转得到 off=0 交给 duty=1 分支');
+
+  // 连轴转不是特例：τ 只按 (旧 + 新)/2 走，off = CYCLE − τ 自然落在 [0, CYCLE)。
+  // 仅当 τ 恰好等于 CYCLE 时 off = 0，由 billing-helpers 的 duty = 1 分支接手。
+  const tauRunThroughFirst = smartMode.updateSmartEquivalentOnMinutes({
+    armedOnMinutes: 30,
+    nowMs: tauBoundary
+  });
+  const tauRunThroughNext = smartMode.updateSmartEquivalentOnMinutes({
+    previous: tauRunThroughFirst.value,
+    previousAtMs: tauRunThroughFirst.updatedAtMs,
+    samples: tauRunThroughFirst.samples,
+    armedOnMinutes: 25,
+    nowMs: tauBoundary + 30 * 60000
+  });
+  assertPass(tauRunThroughFirst?.value === 30
+      && tauRunThroughNext?.value === 27.5
+      && smartMode.smartEquivalentCycleForEstimate({
+        tau: tauRunThroughNext.value
+      })?.offMinutes === 2.5,
+    'smart-tau: 连轴转只是普通样本，(30+25)/2=27.5 → off=2.5，无需特判');
 }

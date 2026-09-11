@@ -1253,6 +1253,33 @@ async function runTests() {
   assertPass(balanceEstimate?.displayAt === new Date(2026, 7, 2, 14, 30, 0, 0).getTime()
       && estimateBalanceExhaustion({ balanceMinutes: 60, onMinutes: 0, offMinutes: 45 }) === null,
     '5i: 估算展示到分钟，并拒绝无效 PWM 配置');
+  // 连轴转（off = 0）是智能模式满负荷的合法工况：duty = 1，可用墙钟 = 余额。
+  // 旧守卫用 off <= 0 返回 null，恰好让余额烧得最快的轮次隐藏「预计可用至」。
+  const runThroughEstimate = estimateBalanceExhaustion({
+    balanceMinutes: 120,
+    onMinutes: 30,
+    offMinutes: 0,
+    now: estimateNow
+  });
+  assertPass(runThroughEstimate?.dutyCycle === 1
+      && runThroughEstimate?.usableWallMinutes === 120
+      && runThroughEstimate?.displayAt === new Date(2026, 7, 2, 12, 30, 0, 0).getTime(),
+    '5i: 连轴转 offMinutes=0 折算 duty=1，可用墙钟等于余额');
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 60, onMinutes: 15, offMinutes: -5
+  }) === null
+      && estimateBalanceExhaustion({
+        balanceMinutes: 60, onMinutes: 0, offMinutes: 0
+      }) === null,
+    '5i: 拒绝负关机时长与零开机时长');
+  // 智能模式同构：等效 on 分钟 τ 折算成 (on, off) 后走同一条 PWM 公式。
+  assertPass(Math.abs(estimateBalanceExhaustion({
+    balanceMinutes: 120,
+    onMinutes: 27.5,
+    offMinutes: 2.5,
+    now: estimateNow
+  })?.usableWallMinutes - 120 * 30 / 27.5) < 1e-9,
+    '5i: 智能 τ 与 PWM 共用同一公式（可用墙钟 = 余额 × CYCLE / τ）');
   assertPass(isBalanceEstimateUrgent(0)
       && isBalanceEstimateUrgent(1440)
       && !isBalanceEstimateUrgent(1440.01)
