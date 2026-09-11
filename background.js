@@ -539,9 +539,18 @@ const PAGE_TIMER_PERSISTENCE_VERIFY_DELAYS_MS = [10000, 15000, 20000];
 const PAGE_TIMER_WRITE_BUDGET_MS = 70000;
 const PAGE_TIMER_WRITE_TIMEOUT_MS = 80000;
 // 连轴转在保险丝引爆前重估下一周期：评估闹钟必须早于保险丝至少「写入超时 + 余量」，
-// 否则 runSmartStep 的延展门槛（fuseTargetAt - now >= PAGE_TIMER_WRITE_TIMEOUT_MS）
-// 会直接跳过延展，让压缩机在热夜中途停机。
+// 否则 runSmartStep 的延展门槛会直接跳过延展，让压缩机在热夜中途停机。
 const PAGE_TIMER_RUNTHROUGH_LEAD_MS = PAGE_TIMER_WRITE_TIMEOUT_MS + 40000;
+// 延展闸门的最小可行余量：还剩这么多时间就**尝试**改写保险丝，而不是提前放弃。
+// 门槛曾用 PAGE_TIMER_WRITE_TIMEOUT_MS（80s 最坏探针上限），但写入实测成功路径 ≈2s、
+// 三次尝试失败 ≈12s（2026-09-09 事件驱动改造后），最坏值只在隐藏页极端节流时才逼近。
+// 用最坏值当门槛的后果：SW 晚醒超过 LEAD − TIMEOUT = 40s 就必然放弃延展，而放弃等价于
+// 「旧保险丝引爆 → 5 分钟后补开」，于是每个连转周期白停一次机
+// （2026-09-11 现场：20:00 连转、保险丝 20:30、评估闹钟 20:28，只要 20:28:40 前没进到
+// 延展分支就必然停机再补开）。
+// 尝试不会比放弃更差：写入若被保险丝打断，旧保险丝照样引爆、照样走补开，结果与放弃
+// 相同，但尝试多了一次「2 秒写完、整夜不停机」的机会。
+const PAGE_TIMER_EXTEND_MIN_SLACK_MS = 15000;
 // 连转决策在保险丝已无法延展时（跨档切到连转 / 晚唤醒 / 改写失败）尽快补开，但必须
 // 先让压缩机停够本设计既定的最短关闭窗（与「退出关闭窗天然 ≥5 分钟」一致），
 // 以保险丝引爆时刻为基准计时。
@@ -3251,7 +3260,7 @@ async function runSmartStep(alarmContext = {}) {
         )) return;
         // 保险丝改写最坏耗时 = content 写入预算（前台 39s / 隐藏页节流 ~62s）+ SW 冷启动；
         // 延展窗口必须覆盖整个写入超时，否则旧保险丝可能在改写中途引爆。
-        const canExtendFuse = fuseTargetAt - now >= PAGE_TIMER_WRITE_TIMEOUT_MS;
+        const canExtendFuse = fuseTargetAt - now >= PAGE_TIMER_EXTEND_MIN_SLACK_MS;
         if (runThroughCycle && canExtendFuse && !arrivedBoundaryAt) {
           const nextBoundaryAt = plan.nextTriggerAt;
           if (nextDecision?.runThrough === true) {
@@ -3322,6 +3331,13 @@ async function runSmartStep(alarmContext = {}) {
         // 不这样做时，现场表现为「建议 30/30 却整段 30 分钟停机」。
         if (nextDecision?.runThrough === true
             && Number(nextDecision.onMinutes) > 0) {
+          // 走到这里说明本轮连转**没能延续**（余量不足未尝试，或尝试未确认）。
+          // 旧代码是静默 fall-through：不写 pageTimerError、不写诊断，于是现场表现为
+          // 「诊断全绿，但空调每 30 分钟停机一次再补开」，无法从证据定位。
+          void appendDiagnosticLog('warn', 'smart-runthrough-extend-skipped',
+            `连转未延续：保险丝余量 ${Math.round((fuseTargetAt - now) / 1000)}s`
+            + `（需 ≥${Math.round(PAGE_TIMER_EXTEND_MIN_SLACK_MS / 1000)}s）`
+            + `，将停机 ${Math.round(SMART_MIN_OFF_MS / 60000)}min 后补开`);
           const plannedOnAt = Math.max(
             now + 1000,
             fuseTargetAt + SMART_MIN_OFF_MS

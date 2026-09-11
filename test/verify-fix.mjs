@@ -2289,6 +2289,20 @@ async function runTests() {
         && writeTimeoutMs + leadExtraMs >= writeTimeoutMs + 30000
         && contentBudgetMs === writeBudgetMs,
       'budget: content 预算(≥39s 标称/40s 节流实测 + 余量) < 后台探针上限(+10s)，延展前置量 ≥ 上限+30s，两侧预算常量一致');
+
+    // 延展闸门不得再用「最坏探针上限」当门槛：那会让 SW 晚醒超过 LEAD−TIMEOUT = 40s
+    // 就必然放弃延展，而放弃等价于「保险丝引爆 → 5 分钟后补开」，等于每个连转周期白
+    // 停一次机（2026-09-11 现场 20:00 连转 / 保险丝 20:30 / 评估闹钟 20:28）。
+    const extendSlackMs = constantOf(backgroundSource, 'PAGE_TIMER_EXTEND_MIN_SLACK_MS');
+    assertPass(Number.isFinite(extendSlackMs)
+        && extendSlackMs > 0
+        && extendSlackMs < writeTimeoutMs
+        && backgroundSource.includes('fuseTargetAt - now >= PAGE_TIMER_EXTEND_MIN_SLACK_MS')
+        && !backgroundSource.includes('fuseTargetAt - now >= PAGE_TIMER_WRITE_TIMEOUT_MS'),
+      'budget: 延展闸门用最小可行余量而非最坏探针上限，避免 SW 晚醒 40s 即必然放弃延展');
+    assertPass(backgroundSource.includes("'smart-runthrough-extend-skipped'")
+        && backgroundSource.includes('appendDiagnosticLog(\'warn\', \'smart-runthrough-extend-skipped\''),
+      'budget: 延展未成立必须留下诊断记录，不得静默 fall-through（否则诊断全绿而空调在停机）');
   }
   const verificationStartForReload = backgroundSource.indexOf('async function verifyPageTimerPersistence(');
   const verificationEndForReload = backgroundSource.indexOf('\n// 关机定时器设置失败时', verificationStartForReload);
