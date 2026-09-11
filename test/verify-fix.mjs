@@ -2239,15 +2239,37 @@ async function runTests() {
         && !persistedTimerMatch({ found: true, value: null, title: '06:22' }, '06:22'),
       '9M-6: 新鲜页持久化证明必须同时匹配 value/title，不能把单一本地信号当成成功');
   }
-  assertPass(backgroundSource.includes('continuedTargetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS')
+  assertPass(backgroundSource.includes('continuedSemanticTargetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS')
+      && backgroundSource.includes('continuedSemanticTargetAt + RUNTHROUGH_FUSE_OVERRUN_MS')
       && backgroundSource.includes("'smart-runthrough-continue'"),
-    'runThrough: 连轴转延续在保险丝引爆前留足整轮写入预算重排 ac-smart');
+    'runThrough: 连轴转延续在保险丝引爆前留足整轮写入预算重排 ac-smart，且写进页面的保险丝带过冲');
+  assertPass(backgroundSource.includes('const RUNTHROUGH_FUSE_OVERRUN_MS = 5 * 60000;')
+      && backgroundSource.includes('function isRunThroughBoundaryFuse(plan, targetAt)')
+      && backgroundSource.includes('isSmartHalfHourBoundary(Number(targetAt))')
+      // 必须断言「过冲真的被用上」：只断言 `plannedTargetAt + fuseOverrunMs` 的形状，
+      // 把过冲置 0 也能通过（反向验证已实测到这一点）。
+      && backgroundSource.includes('? RUNTHROUGH_FUSE_OVERRUN_MS')
+      && backgroundSource.includes('const targetAt = plannedTargetAt + fuseOverrunMs;'),
+    'runThrough: 连转保险丝过冲到「下一个判断时刻之后」，且只对保险丝落在半点上的整周期连转生效（分组周期几何不动）');
+  {
+    const overrunMinutes = Number((backgroundSource.match(
+      /const RUNTHROUGH_FUSE_OVERRUN_MS = (\d+) \* 60000;/
+    ) || [])[1]);
+    const leadExtraForOverrun = Number((backgroundSource.match(
+      /const PAGE_TIMER_RUNTHROUGH_LEAD_MS = PAGE_TIMER_WRITE_TIMEOUT_MS \+ (\d+);/
+    ) || [])[1]);
+    assertPass(overrunMinutes >= 5
+        && overrunMinutes * 60000 + 2 * 60000 >= 7 * 60000
+        && leadExtraForOverrun > 0,
+      'runThrough: 过冲把半点评估余量从 2 分钟抬到 ≥7 分钟，远超「最小可行写入余量」');
+  }
   assertPass(backgroundSource.includes('schedule.smartPlannedOnAt = plannedOnAt'),
     'runThrough: 退出补开锚点写入 schedule.smartPlannedOnAt');
   assertPass(backgroundSource.includes('const offAlarmAt = Math.max(')
-      && backgroundSource.includes('targetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS')
+      && backgroundSource.includes('const evaluationAnchorAt = fuseOverrunMs > 0 ? plannedTargetAt : targetAt;')
+      && backgroundSource.includes('evaluationAnchorAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS')
       && !backgroundSource.includes('const offAlarmAt = schedule.offMinutes === 0'),
-    'runThrough: 评估闹钟对所有周期统一提前一个完整写入预算（跨档切连转也不落在保险丝当刻）');
+    'runThrough: 评估闹钟对所有周期统一提前一个完整写入预算；连转过冲时仍锚在语义目标，不落到半点之后');
   assertPass(backgroundSource.includes('const evaluationBoundaryAt = arrivedBoundaryAt || plan.nextTriggerAt;')
       && backgroundSource.includes('boundaryAt + SMART_MODE.CYCLE_MINUTES * 60000 >= plan.nextTriggerAt')
       && backgroundSource.includes('await applySmartDurationsForBoundary(evaluationBoundaryAt);'),
@@ -2258,11 +2280,21 @@ async function runTests() {
       && backgroundSource.includes('if (nextDecision?.runThrough === true')
       && !backgroundSource.includes('!(runThroughCycle && canExtendFuse)'),
     'runThrough: 保险丝延展不了（跨档/晚唤醒/延展失败）又要求连转时，按最短停机尽快补开');
-  assertPass(backgroundSource.includes('const armedDurationMinutes =')
-      && backgroundSource.includes('Math.round((armedTargetAt - armedBoundaryAt) / 60000)')
-      && backgroundSource.includes('schedule.onMinutes = armedDurationMinutes;')
-      && backgroundSource.includes('布防值与 schedule 必须同源'),
-    'smart: 布防成功后按实际布防目标反推时长回写 schedule（typed retry 也必须同源）');
+  {
+    // 必须在**布防回写那一段**里断言夹取：`schedule.onMinutes = Math.min(` 在别处也存在，
+    // 全文件 includes 会让「去掉夹取」照样通过（反向验证已实测到这一点）。
+    // 切片起点取那段注释本身，才能把注释、反推与夹取一起包进来。
+    const armedStart = backgroundSource.indexOf('布防值与 schedule 必须同源');
+    const armedEnd = backgroundSource.indexOf("schedule.pageTimerError = '';", armedStart);
+    const armedBlock = armedStart >= 0 && armedEnd > armedStart
+      ? backgroundSource.slice(armedStart, armedEnd)
+      : '';
+    assertPass(armedBlock.includes('Math.round((armedTargetAt - armedBoundaryAt) / 60000)')
+        && armedBlock.includes('schedule.onMinutes = Math.min(')
+        && armedBlock.includes('SMART_MODE.CYCLE_MINUTES')
+        && armedBlock.includes('布防值与 schedule 必须同源'),
+      'smart: 布防成功后按实际布防目标反推时长回写 schedule（typed retry 也必须同源），并夹回周期长度——保险丝过冲不得写进 schedule');
+  }
   assertPass(backgroundSource.includes('if (fuseTargetAt <= now) {')
       && backgroundSource.includes('clearPageTimerProofState();')
       && backgroundSource.includes('保险丝仍在未来时不能提前清除证明'),

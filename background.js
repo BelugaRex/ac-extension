@@ -551,6 +551,25 @@ const PAGE_TIMER_RUNTHROUGH_LEAD_MS = PAGE_TIMER_WRITE_TIMEOUT_MS + 40000;
 // 尝试不会比放弃更差：写入若被保险丝打断，旧保险丝照样引爆、照样走补开，结果与放弃
 // 相同，但尝试多了一次「2 秒写完、整夜不停机」的机会。
 const PAGE_TIMER_EXTEND_MIN_SLACK_MS = 15000;
+// 整周期连转的保险丝过冲。连转时「语义目标」= 下一个半点 = 下一次判断时刻，
+// 保险丝与边界评估同一瞬间到期，于是评估必须赶在引爆前完成 —— 那正是 40 秒窗口
+// 赌博的来源（作者现场：00:00 连转、保险丝 00:30、评估闹钟 00:28，20:28:40 前没
+// 进到延展分支就必然停机再补开）。
+// 作者方案：把**写进页面的保险丝**推到「下一个判断时刻 + 本值」，例如 00:00 连转
+// 就把关机时间设成 00:35。下一轮在半点（00:30）判断时可以直接覆写这个关机时间，
+// 评估余量从 2 分钟变成 7 分钟，整点/半点不再出现「关机再开机」。
+// 只改**保险丝**，不改「语义目标」：planner 的 nextTriggerAt/边界网格仍按 30 分钟
+// 计算，schedule.onMinutes 也必须保持 30（见 armedDurationMinutes 的夹取），
+// 否则 35 会进 sync、进 popup、进 planner，整套几何开始漂移。
+// 代价：SW 若在此期间死掉，空调最坏比原设计多跑 5 分钟（安全网 30 → 35 分钟），
+// 这是作者明确接受的产品取舍。
+const RUNTHROUGH_FUSE_OVERRUN_MS = 5 * 60000;
+// 保险丝是否落在半点上（= 下一次判断时刻与保险丝同一瞬间）。只有这种几何需要过冲；
+// 分组周期（如 24/6）的保险丝落在半点之外，其评估本来就早于边界，保持原样。
+function isRunThroughBoundaryFuse(plan, targetAt) {
+  return Number(plan?.onMinutes) >= SMART_MODE.CYCLE_MINUTES
+    && isSmartHalfHourBoundary(Number(targetAt));
+}
 // 连转决策在保险丝已无法延展时（跨档切到连转 / 晚唤醒 / 改写失败）尽快补开，但必须
 // 先让压缩机停够本设计既定的最短关闭窗（与「退出关闭窗天然 ≥5 分钟」一致），
 // 以保险丝引爆时刻为基准计时。
@@ -3111,12 +3130,19 @@ async function runSmartStep(alarmContext = {}) {
           return;
         }
 
-        const targetAt = Number(onWindowPlan.pageTimerTargetAt) > now
+        const plannedTargetAt = Number(onWindowPlan.pageTimerTargetAt) > now
           ? onWindowPlan.pageTimerTargetAt
           : plan.targetAt;
-        const plannedWindowEndsAt = Number(onWindowPlan.windowEndsAt) > now
+        // 连转保险丝过冲：把「写进页面」的关机时间推到下一个判断时刻之后，
+        // 让那一轮半点评估有充足余量直接覆写（见 RUNTHROUGH_FUSE_OVERRUN_MS）。
+        // plannedTargetAt 仍是语义目标，评估闹钟与 planner 网格都不受影响。
+        const fuseOverrunMs = isRunThroughBoundaryFuse(plan, plannedTargetAt)
+          ? RUNTHROUGH_FUSE_OVERRUN_MS
+          : 0;
+        const targetAt = plannedTargetAt + fuseOverrunMs;
+        const plannedWindowEndsAt = (Number(onWindowPlan.windowEndsAt) > now
           ? onWindowPlan.windowEndsAt
-          : plan.windowEndsAt;
+          : plan.windowEndsAt) + fuseOverrunMs;
         const activeHoursDeadlineAt = getAutomaticOnDeadline(plannedWindowEndsAt);
         const windowEndsAt = activeHoursDeadlineAt > 0
           ? activeHoursDeadlineAt
@@ -3195,10 +3221,13 @@ async function runSmartStep(alarmContext = {}) {
           ? Math.round((armedTargetAt - armedBoundaryAt) / 60000)
           : 0;
         if (armedDurationMinutes > 0) {
-          schedule.onMinutes = armedDurationMinutes;
+          schedule.onMinutes = Math.min(
+            SMART_MODE.CYCLE_MINUTES,
+            armedDurationMinutes
+          );
           schedule.offMinutes = Math.max(
             0,
-            SMART_MODE.CYCLE_MINUTES - armedDurationMinutes
+            SMART_MODE.CYCLE_MINUTES - schedule.onMinutes
           );
         } else if (Number.isInteger(Number(plan.onMinutes))) {
           schedule.onMinutes = Number(plan.onMinutes);
@@ -3222,9 +3251,13 @@ async function runSmartStep(alarmContext = {}) {
         // 稍晚（SW 冷启动 / 系统刚被唤醒）延展闸门就因余量不足而跳过，而下一轮决策
         // 恰好是连转时会被顺延到再下一个半点——一次热夜连转就被整段 30 分钟停机吃掉
         // （2026-09-11 现场：00:30 保险丝引爆后空转至 01:00，建议值已是 30/30）。
+        // 连转过冲时锚点必须取**语义目标 plannedTargetAt**：评估要落在半点前 2 分钟，
+        // planner 才会把它当作「下一边界」取到新鲜决策；用实际（过冲后的）保险丝当锚点
+        // 会把闹钟推到半点之后，评估取到刚过去的那个边界，整套几何开始漂移。
+        const evaluationAnchorAt = fuseOverrunMs > 0 ? plannedTargetAt : targetAt;
         const offAlarmAt = Math.max(
           now + 60000,
-          targetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS
+          evaluationAnchorAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS
         );
         await commitSmartAlarm(offAlarmAt, 'smart-off-boundary');
         return;
@@ -3264,8 +3297,14 @@ async function runSmartStep(alarmContext = {}) {
         if (runThroughCycle && canExtendFuse && !arrivedBoundaryAt) {
           const nextBoundaryAt = plan.nextTriggerAt;
           if (nextDecision?.runThrough === true) {
-            const continuedTargetAt =
+            // 语义目标（= 下一次判断时刻）与写进页面的保险丝必须分开：
+            // 语义目标决定闹钟位置（保持半点对齐），保险丝多带 RUNTHROUGH_FUSE_OVERRUN_MS，
+            // 这样下一轮半点评估仍有充足余量覆写。若保险丝不加过冲，延展一次后几何就
+            // 退回「保险丝 == 判断时刻」，40 秒窗口原样回来。
+            const continuedSemanticTargetAt =
               nextBoundaryAt + SMART_MODE.CYCLE_MINUTES * 60000;
+            const continuedTargetAt =
+              continuedSemanticTargetAt + RUNTHROUGH_FUSE_OVERRUN_MS;
             const timerMinutes = Math.max(
               1,
               Math.ceil((continuedTargetAt - now) / 60000)
@@ -3291,7 +3330,7 @@ async function runSmartStep(alarmContext = {}) {
               });
               setSmartNextAction('off');
               await commitSmartAlarm(
-                continuedTargetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS,
+                continuedSemanticTargetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS,
                 'smart-runthrough-continue'
               );
               return;
