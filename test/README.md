@@ -16,6 +16,20 @@ AC-UST 是无依赖的纯 JS Chrome/Edge 扩展,测试分两层,各自职责清�
 
 ## 测试脚本
 
+### `run-all.mjs`(全量入口,任何改动后必跑)
+
+**用途**:一条命令按序跑完所有可自动化门禁;某项失败不阻断其余项,最后汇总并以非零退出码收场。PASS 时各显示一行摘要,FAIL 时显示末尾 40 行现场。
+
+```bash
+# 日常改动后(源码档,不触碰 dist/):图标 + 架构 + 文档 + 单元 + Picker E2E(源码)
+node test/run-all.mjs
+
+# 候选冻结 / 发版前(完整档):上述全部 + build.sh + Picker E2E(dist/content.js)
+node test/run-all.mjs --with-build
+```
+
+环境受限的项仍按需手跑(见下文):`xvfb-run -a node test/e2e-background-timer.cjs`、桌面 E2E(`e2e-verify.cjs` / `e2e-background-repair.cjs`)、外网冒烟(`weather-live-smoke.cjs`)。
+
 ### `verify-fix.mjs`(代码层,日常 CI 用)
 
 **用途**:用 mock chrome API 模拟用户场景,验证 popup.js「召唤医生」面板的自动修复尝试逻辑。
