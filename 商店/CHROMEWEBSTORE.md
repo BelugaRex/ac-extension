@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.17 |
+| 版本 | 0.9.18 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.17 更新说明
+## 0.9.18 更新说明
+
+### 中文
+
+修复角标与弹窗倒计时不同步：每分钟刷新角标的定时器与 5 分钟自愈定时器若被浏览器回收，此前只有手动打开诊断才会补建，于是角标可能静默停在旧数字。现在两者互相补建，只要任一个还在工作，另一个会在 1~5 分钟内自动恢复。
+
+### English
+
+Fixed the toolbar badge drifting out of sync with the popup countdown: if the per-minute badge timer or the 5-minute self-healing timer was dropped by the browser, only opening the diagnostic manually would recreate it, so the badge could silently freeze on a stale number. The two timers now recreate each other, so as long as either survives the other recovers within 1-5 minutes.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,8 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 Run-through now writes the shutdown time 5 minutes past the next decision point (a run-through decided at 00:00 sets the shutdown time to 00:35), so the next half-hour evaluation still has 7 minutes of headroom to overwrite it — no more stops on the hour caused by the shutdown time expiring at the instant the decision is re-evaluated. The cycle length stays 30 minutes; the extra 5 minutes belongs only to the shutdown fuse.
-
-## Previous release notes
 
 ### 中文
 
@@ -278,12 +286,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.17.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.18.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.17.zip`。
+2. 上传 `releases/ac-ust-v0.9.18.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

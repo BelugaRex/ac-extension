@@ -2270,6 +2270,24 @@ async function runTests() {
       && backgroundSource.includes('evaluationAnchorAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS')
       && !backgroundSource.includes('const offAlarmAt = schedule.offMinutes === 0'),
     'runThrough: 评估闹钟对所有周期统一提前一个完整写入预算；连转过冲时仍锚在语义目标，不落到半点之后');
+
+  // 心跳闹钟自愈（2026-09-11 23:38 现场）：`ac-badge-tick` 是一次性闹钟、`ac-watchdog`
+  // 是周期闹钟，任一个被 Chrome 丢掉后**原先只有「召唤医生」能补建**；而本扩展用
+  // offscreen + heartbeat 刻意保活 SW，`init()`/`setupAlarms()` 可能数小时不再执行 ⇒
+  // 角标冻在旧数字（与 popup 实时算出的「N 分钟后自动关闭」不一致），看门狗同时失效。
+  assertPass(backgroundSource.includes('async function ensureHeartbeatAlarms()')
+      && backgroundSource.includes("await chrome.alarms.get('ac-watchdog')")
+      && backgroundSource.includes("await chrome.alarms.get('ac-badge-tick')")
+      && backgroundSource.includes("'heartbeat-alarm-repaired'"),
+    'badge: 心跳闹钟缺失必须自愈，且补建要留下诊断记录（否则角标静默冻在旧数字）');
+  assertPass(countOccurrences(backgroundSource, 'await ensureHeartbeatAlarms();') >= 3
+      && backgroundSource.includes(
+        'async function setupAlarms(startImmediately = false) {\n  await ensureHeartbeatAlarms();'
+      ),
+    'badge: setupAlarms 与两个心跳处理器各兜一次，任一个存活即可复活另一个');
+  assertPass(!backgroundSource.includes("if (!badgeAlarm) {\n    await createAlarm('ac-badge-tick'")
+      || backgroundSource.includes('ensureHeartbeatAlarms'),
+    'badge: 补建不再只存在于诊断路径');
   assertPass(backgroundSource.includes('const evaluationBoundaryAt = arrivedBoundaryAt || plan.nextTriggerAt;')
       && backgroundSource.includes('boundaryAt + SMART_MODE.CYCLE_MINUTES * 60000 >= plan.nextTriggerAt')
       && backgroundSource.includes('await applySmartDurationsForBoundary(evaluationBoundaryAt);'),

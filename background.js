@@ -2663,7 +2663,39 @@ async function init() {
 }
 
 // ----- 设置/更新 PWM 循环闹钟 -----
+// 心跳闹钟自愈：`ac-badge-tick` 是**一次性**闹钟（触发后由自己用 delayInMinutes 重建），
+// `ac-watchdog` 是 5 分钟周期闹钟。两者任一个被 Chrome 丢掉后，**没有任何常规路径会把它
+// 建回来** —— 补建逻辑原先只存在于 `ensureDiagnosticAlarms()`（即「召唤医生」）里，而本
+// 扩展用 offscreen + storage heartbeat 刻意保活 SW，`init()`/`setupAlarms()` 可能数小时
+// 不再执行，于是那次兜底永远等不到。
+// 现场（2026-09-11 23:38）：诊断显示 `ac-badge-tick`\`ac-watchdog` 都是「已补建」，
+// 即此前双双缺失 —— 角标冻在 23:26 算出的 22，而同刻 popup 实时算出「10 分钟后自动关闭」，
+// 用户看到「角标与弹窗不同步」；更严重的是看门狗失效，而它正是负责修其他闹钟的那一环。
+// 对策：两者互相补建，并在每次 setupAlarms 兜一次 —— 只要任一个还活着，另一个会在
+// 1~5 分钟内自动复活，不再依赖人工打开诊断。
+async function ensureHeartbeatAlarms() {
+  const repairs = [];
+  const watchdogAlarm = await chrome.alarms.get('ac-watchdog');
+  if (!watchdogAlarm) {
+    await createAlarm('ac-watchdog', { periodInMinutes: 5 });
+    repairs.push('watchdog');
+  }
+  // 角标只在允许自动控制时刷新，与 badge-tick 处理器自身的重建条件保持一致。
+  if (isAutomationAllowed()) {
+    const badgeAlarm = await chrome.alarms.get('ac-badge-tick');
+    if (!badgeAlarm) {
+      await createAlarm('ac-badge-tick', { delayInMinutes: 1 });
+      repairs.push('badge-tick');
+    }
+  }
+  if (repairs.length > 0) {
+    void appendDiagnosticLog('warn', 'heartbeat-alarm-repaired', repairs.join('+'));
+  }
+  return repairs;
+}
+
 async function setupAlarms(startImmediately = false) {
+  await ensureHeartbeatAlarms();
   await rescheduleSmartWeatherAlarm();
   if (!isAutomationAllowed()) {
     await clearAutomationRuntimeAlarmsWhileBlocked();
@@ -4797,8 +4829,9 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         void appendDiagnosticLog('warn', 'alarm-badge-tick', e);
       }
     }
-    // delayInMinutes 是一次性的，触发后重新创建
+    // delayInMinutes 是一次性的，触发后重新创建；同时补建可能已被 Chrome 丢掉的心跳闹钟。
     if (isAutomationAllowed()) await createAlarm('ac-badge-tick', { delayInMinutes: 1 });
+    await ensureHeartbeatAlarms();
     return;
   }
 
@@ -4808,6 +4841,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   }
 
   if (alarm.name === 'ac-watchdog') {
+    // 看门狗本身就是「修别的闹钟」的那一环，它若被丢掉则无人补建；先互相兜一手。
+    await ensureHeartbeatAlarms();
     try {
       await watchdogCheck();
       // v0.5.10：看门狗每 5 分钟尝试从打开的 AC 页面读取 page timer。
