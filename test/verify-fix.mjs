@@ -1326,6 +1326,7 @@ async function runTests() {
     composeSyncPayload,
     computePhaseAdoption,
     computeConfigDiff,
+    normalizeSmartEquivalentOnState,
     parsePageTimerValue,
     isPageTimerProofFresh,
     computePageTimerAdoption
@@ -1362,6 +1363,29 @@ async function runTests() {
   const schedulePast = { ...baseSchedule, nextTriggerAt: pastTime };
   const payload2 = composeSyncPayload(schedulePast, Date.now());
   assertPass(payload2.nextTriggerAt === 0, '6C: composeSyncPayload 过去 nextTriggerAt 推 0');
+
+  // 6C-2: 稳态等效 on 分钟只在 smart payload 搭车；形状契约由共享 normalizer 把关
+  const equivalentOnState = { value: 18, updatedAtMs: 12345, samples: 2 };
+  const smartPayloadSchedule = {
+    ...baseSchedule,
+    smartMode: { enabled: true, sensitivity: 5 },
+    smartState: 'off',
+    smartNextTriggerAt: futureTime,
+    smartEquivalentOn: equivalentOnState
+  };
+  const smartPayload = composeSyncPayload(smartPayloadSchedule, Date.now());
+  assertPass(JSON.stringify(smartPayload.smartEquivalentOn) === JSON.stringify(equivalentOnState),
+    '6C-2: composeSyncPayload smart 模式搭载 smartEquivalentOn 状态');
+  assertPass(composeSyncPayload(baseSchedule, Date.now()).smartEquivalentOn === undefined,
+    '6C-2: PWM payload 不携带 smartEquivalentOn');
+  assertPass(composeSyncPayload(
+      { ...smartPayloadSchedule, smartEquivalentOn: { value: 0, updatedAtMs: 1, samples: -1 } },
+      Date.now()
+    ).smartEquivalentOn === undefined,
+    '6C-2: 非法形状（value<=0 / samples<0）不进 payload');
+  assertPass(normalizeSmartEquivalentOnState(null) === null
+      && normalizeSmartEquivalentOnState({ value: 18, updatedAtMs: 12345, samples: 2 }).value === 18,
+    '6C-2: normalizeSmartEquivalentOnState null 安全且保留合法状态');
 
   // 6D: computePhaseAdoption 自回环抑制——相同 syncedAt 不采纳
   const remoteT1 = { syncedAt: 1000, nextTriggerAt: futureTime, pwmState: 'off' };
@@ -1415,6 +1439,22 @@ async function runTests() {
   // 6L: computeConfigDiff 字段全部一致 → changed=false
   const diffSame = computeConfigDiff(baseSchedule, { onMinutes: 30, offMinutes: 30, activeHours: baseSchedule.activeHours, enabled: true });
   assertPass(diffSame.changed === false, '6L: computeConfigDiff 字段一致 → changed=false');
+
+  // 6L-2: 稳态等效 on 分钟采纳 = newer-wins（updatedAtMs），非法形状一律拒绝
+  const localEquivalent = { smartEquivalentOn: { value: 18, updatedAtMs: 5000, samples: 3 } };
+  const remoteNewer = { smartEquivalentOn: { value: 22, updatedAtMs: 6000, samples: 4 } };
+  const remoteOlder = { smartEquivalentOn: { value: 10, updatedAtMs: 4000, samples: 2 } };
+  const remoteBroken = { smartEquivalentOn: { value: -3, updatedAtMs: 9000, samples: 0 } };
+  const diffNewer = computeConfigDiff(localEquivalent, remoteNewer);
+  assertPass(diffNewer.changed === true && diffNewer.fields.smartEquivalentOn?.value === 22,
+    '6L-2: 远端 updatedAtMs 更新 → 采纳 smartEquivalentOn');
+  assertPass(computeConfigDiff(localEquivalent, remoteOlder).changed === false,
+    '6L-2: 远端 updatedAtMs 更旧 → 忽略，不用陈旧估计回退本地');
+  assertPass(computeConfigDiff(localEquivalent, remoteBroken).changed === false,
+    '6L-2: 远端非法形状 → 拒绝，不落进本地 schedule');
+  const diffFresh = computeConfigDiff({}, remoteNewer);
+  assertPass(diffFresh.changed === true && diffFresh.fields.smartEquivalentOn?.samples === 4,
+    '6L-2: 本地无状态 → 直接采纳远端估计延续，不重新冷启动');
 
   // 6M: chrome.storage.sync mock 自身可读写（同步链路 mock 完整性回归）
   const syncMock = createMockChrome(baseSchedule, futureTime);

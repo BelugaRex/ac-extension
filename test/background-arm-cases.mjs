@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import smartMode from '../smart-mode.js';
+import syncHelpers from '../sync-helpers.js';
 
 export async function runBackgroundArmCases(assertPass) {
   const source = fs.readFileSync(new URL('../background.js', import.meta.url), 'utf8');
@@ -113,4 +115,63 @@ export async function runBackgroundArmCases(assertPass) {
       && result.isOn === (reads.length ? true : null),
     'background arm: owned status reads only its valid page, never a stale user page');
   }
+
+  // ===== 稳态等效 on 分钟（smartEquivalentOn）播种/观测胶水 =====
+  // 切片来自 background.js 真源码；纯递推与状态契约用真模块，钉死集成口径：
+  // 种子 samples=0、首个实装值直接替换（不与种子平均）、on<=0 样本出局不重置。
+  const glueSource = section('function seedSmartEquivalentOn(', 'function applySmartDurationDecision(');
+  const makeGlue = (state) => {
+    const schedule = { smartEquivalentOn: state ?? null };
+    const glue = new Function(
+      'schedule',
+      'SMART_MODE',
+      'normalizeSmartEquivalentOnState',
+      'updateSmartEquivalentOnMinutes',
+      `${glueSource}; return { seed: seedSmartEquivalentOn, record: recordSmartEquivalentOn };`
+    )(
+      schedule,
+      smartMode.SMART_MODE,
+      syncHelpers.normalizeSmartEquivalentOnState,
+      smartMode.updateSmartEquivalentOnMinutes
+    );
+    return { schedule, ...glue };
+  };
+
+  // 播种：模型可用 → 建议值当种子（samples=0）；已有状态不被覆盖；哨兵不播。
+  const seededGlue = makeGlue(null);
+  seededGlue.seed({ valid: true, onMinutes: 18 });
+  assertPass(seededGlue.schedule.smartEquivalentOn?.value === 18
+    && seededGlue.schedule.smartEquivalentOn?.samples === 0,
+  'background glue: valid decision seeds equivalent-on with the suggested value (samples=0)');
+  seededGlue.seed({ valid: true, onMinutes: 24 });
+  assertPass(seededGlue.schedule.smartEquivalentOn?.value === 18,
+  'background glue: seeding is idempotent and never overwrites an existing state');
+  seededGlue.seed({ valid: true, onMinutes: 0 });
+  assertPass(seededGlue.schedule.smartEquivalentOn?.value === 18,
+  'background glue: the 30/30 no-run sentinel never seeds the estimate');
+  const runThroughSeed = makeGlue(null);
+  runThroughSeed.seed({ valid: true, runThrough: true, onMinutes: 30 });
+  assertPass(runThroughSeed.schedule.smartEquivalentOn?.value === smartMode.SMART_MODE.CYCLE_MINUTES,
+  'background glue: a run-through decision seeds the full cycle');
+
+  // 观测：种子（samples=0）被首个实装值直接替换；后续样本按 α 递推；on<=0 出局。
+  const observedGlue = makeGlue(null);
+  observedGlue.seed({ valid: true, onMinutes: 18 });
+  observedGlue.record(24);
+  assertPass(observedGlue.schedule.smartEquivalentOn?.value === 24
+    && observedGlue.schedule.smartEquivalentOn?.samples === 1,
+  'background glue: first armed on replaces the declared seed instead of averaging');
+  observedGlue.record(12);
+  assertPass(Math.abs(observedGlue.schedule.smartEquivalentOn?.value - 18) < 1e-9
+    && observedGlue.schedule.smartEquivalentOn?.samples === 2,
+  'background glue: subsequent armed ons recurse with the default alpha');
+  observedGlue.record(0);
+  assertPass(Math.abs(observedGlue.schedule.smartEquivalentOn?.value - 18) < 1e-9
+    && observedGlue.schedule.smartEquivalentOn?.samples === 2,
+  'background glue: an on<=0 sample is rejected whole and keeps the previous state');
+  const dirtyGlue = makeGlue({ value: 'broken', updatedAtMs: -5, samples: 'x' });
+  dirtyGlue.record(20);
+  assertPass(dirtyGlue.schedule.smartEquivalentOn?.value === 20
+    && dirtyGlue.schedule.smartEquivalentOn?.samples === 1,
+  'background glue: a corrupted stored state is dropped and re-seeded by the next observation');
 }

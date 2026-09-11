@@ -661,7 +661,11 @@ let schedule = {
   pwmRetryBoundaryAt: 0,
   pwmRetryScheduledAt: 0,
   activeHours: { enabled: false, start: '08:00', end: '23:00' },  // 两种自动控制共用的运行时段（白名单，同日）
-  smartMode: { enabled: false, sensitivity: 5 }  // v0.8.0: 智能模式（天气驱动的开启时长，灵敏度 0~10 档位）
+  smartMode: { enabled: false, sensitivity: 5 },  // v0.8.0: 智能模式（天气驱动的开启时长，灵敏度 0~10 档位）
+  // 稳态等效 on 分钟状态 { value, updatedAtMs, samples }（形状契约见
+  // sync-helpers.js::normalizeSmartEquivalentOnState）：智能模式「预计可用至」的
+  // 占空比标量，随瘦化 schedule 进 sync。null = 尚未播种/观测。
+  smartEquivalentOn: null
 };
 
 let pwmStepRunning = false;
@@ -937,6 +941,11 @@ function normalizeAutomationSchedule(state) {
   if (normalized.smartState !== 'on' && normalized.smartState !== 'off') {
     normalized.smartState = 'on';
   }
+  // 稳态等效 on 分钟：形状非法（旧版本残留 / 存储损坏）直接丢弃，
+  // 让下一次决策播种重新冷启动，而不是带着脏值外推「预计可用至」。
+  if (!normalizeSmartEquivalentOnState(normalized.smartEquivalentOn)) {
+    normalized.smartEquivalentOn = null;
+  }
   if (!Number.isFinite(Number(normalized.smartNextTriggerAt))) {
     normalized.smartNextTriggerAt = 0;
   }
@@ -1203,7 +1212,45 @@ function currentSmartControlBoundary(now = Date.now()) {
   return date.getTime();
 }
 
+// ===== 稳态等效 on 分钟（smartEquivalentOn）：播种与观测入口 =====
+//
+// 纯递推在 smart-mode.js::updateSmartEquivalentOnMinutes；状态形状契约在
+// sync-helpers.js::normalizeSmartEquivalentOnState。本文件只负责三件事：
+// 决策可用时播种、实装 on 到手后观测、以及把写入时机挂到既有 persistSchedule
+// 上（搭车持久化，零额外 storage 写入）。
+
+// 播种：模型决策可用即用当前建议值当种子（samples=0 声明值，非观测）。
+// 30/30 哨兵（onMinutes=0，「本轮不运行」）不是制冷需求，跳过等下一轮；
+// 已有合法状态（含种子）不被覆盖，播种幂等。
+function seedSmartEquivalentOn(decision, now = Date.now()) {
+  if (!decision?.valid || Number(decision.onMinutes) <= 0) return;
+  if (normalizeSmartEquivalentOnState(schedule.smartEquivalentOn)) return;
+  schedule.smartEquivalentOn = {
+    value: decision.runThrough === true
+      ? SMART_MODE.CYCLE_MINUTES
+      : Number(decision.onMinutes),
+    updatedAtMs: now,
+    samples: 0
+  };
+}
+
+// 观测：只在 arm 成功、真实时长已知后喂入（实装 on，不是 apply 前的建议值）。
+// on <= 0 的样本被纯函数整条拒绝（返回 null），此时保留既有状态不重置。
+function recordSmartEquivalentOn(armedOnMinutes) {
+  const state = normalizeSmartEquivalentOnState(schedule.smartEquivalentOn);
+  const next = updateSmartEquivalentOnMinutes({
+    previous: state?.value ?? null,
+    previousAtMs: state?.updatedAtMs ?? 0,
+    samples: state?.samples ?? 0,
+    armedOnMinutes,
+    nowMs: Date.now()
+  });
+  if (next) schedule.smartEquivalentOn = next;
+  return next;
+}
+
 function applySmartDurationDecision(decision) {
+  seedSmartEquivalentOn(decision);
   if (decision.runThrough === true) {
     // 连轴转：整周期开启，off=0 是有意取值（区别于 30/30 零时长哨兵）。
     schedule.onMinutes = SMART_MODE.CYCLE_MINUTES;
@@ -1220,6 +1267,15 @@ function applySmartDurationDecision(decision) {
 }
 
 function applySmartDurationFallback() {
+  // 从未取到天气且无任何状态时的兜底种子（≈「开15关30」的占空比）；
+  // 已有状态（含此前的模型种子/观测）不被覆盖。
+  if (!normalizeSmartEquivalentOnState(schedule.smartEquivalentOn)) {
+    schedule.smartEquivalentOn = {
+      value: SMART_MODE.EQUIVALENT_ON_SEED_MINUTES,
+      updatedAtMs: Date.now(),
+      samples: 0
+    };
+  }
   schedule.onMinutes = Math.min(
     SMART_MODE.ON_MAX,
     sanitizeMinutes(schedule.onMinutes, SMART_MODE.ON_MAX)
@@ -3268,6 +3324,9 @@ async function runSmartStep(alarmContext = {}) {
             ? Number(plan.offMinutes)
             : SMART_MODE.CYCLE_MINUTES - Number(plan.onMinutes);
         }
+        // 实装 on 到手（上方已按实际布防目标反推并夹取），喂入稳态估计；
+        // 状态随下方 persistSchedule('smart-on-page-timer-confirmed') 搭车持久化。
+        recordSmartEquivalentOn(schedule.onMinutes);
         schedule.pageTimerError = '';
         schedule.pageTimerRetryAt = 0;
         schedule.pageTimerRetryMinutes = 0;
@@ -3357,6 +3416,9 @@ async function runSmartStep(alarmContext = {}) {
               schedule.pageTimerRetryMinutes = 0;
               schedule.smartOnBoundaryAt = nextBoundaryAt;
               schedule.smartPlannedOnAt = 0;
+              // 延展出的下一边界同样实装整周期 ON（duty=1），如实喂入，
+              // 让稳态估计在连转期间钉在满占空比；随下方 persist 搭车持久化。
+              recordSmartEquivalentOn(schedule.onMinutes);
               await chrome.alarms.clear('ac-page-timer-retry');
               await persistSchedule('smart-runthrough-continue', {
                 syncFromLiveAlarm: false

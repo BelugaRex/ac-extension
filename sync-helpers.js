@@ -33,6 +33,7 @@ const SYNC_FIELDS = [
   'offMinutes',
   'activeHours',
   'smartMode',
+  'smartEquivalentOn',
   'phase',
   'pwmState',
   'nextTriggerAt',
@@ -42,6 +43,24 @@ const SYNC_FIELDS = [
   'pwmClockPlannedAt',
   'syncedAt'
 ];
+
+// 稳态等效 on 分钟状态契约（智能模式「预计可用至」的标量）：
+//   { value, updatedAtMs, samples }
+//   - value：等效每周期开启分钟数（0 < value ≤ CYCLE），duty = value / CYCLE；
+//   - updatedAtMs：最近一次递推时刻；samples：已观测样本数（0 = 声明种子，尚未观测）。
+// 命名不复用 τ 符号（与 smart-mode.js 的 EWMA_TAU_MS 时间常数区分）。本函数是
+// 状态形状的唯一校验入口：background.js 载入规范化与 sync 双端读写都复用它，
+// 避免第二份校验漂移。非法/缺失一律返回 null（调用方按「无状态」处理）。
+function normalizeSmartEquivalentOnState(state) {
+  if (!state || typeof state !== 'object' || Array.isArray(state)) return null;
+  const value = Number(state.value);
+  const updatedAtMs = Number(state.updatedAtMs);
+  const samples = Number(state.samples);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  if (!Number.isFinite(updatedAtMs) || updatedAtMs <= 0) return null;
+  if (!Number.isSafeInteger(samples) || samples < 0) return null;
+  return { value, updatedAtMs, samples };
+}
 
 function normalizeSyncMode(value) {
   return value === 'smart' || value === 'pwm' ? value : null;
@@ -149,6 +168,10 @@ function composeSyncPayload(schedule, now = Date.now()) {
   if (smartEnabled) {
     payload.smartState = state;
     payload.smartNextTriggerAt = nextTriggerAt;
+    // 稳态等效 on 分钟是学习态而非相位：随 smart payload 搭车同步，接收端
+    // newer-wins 采纳后可跨设备延续估计，不必重新从模型种子冷启动。
+    const equivalentOn = normalizeSmartEquivalentOnState(schedule?.smartEquivalentOn);
+    if (equivalentOn) payload.smartEquivalentOn = equivalentOn;
   } else {
     payload.pwmClockPlannedAt = clockPlannedAt;
   }
@@ -302,6 +325,18 @@ function computeConfigDiff(localSchedule, remote, opts = {}) {
       && JSON.stringify(remote.smartMode) !== JSON.stringify(localSchedule?.smartMode)) {
     out.smartMode = { ...remote.smartMode };
     changed = true;
+  }
+  // 稳态等效 on 分钟：学习态 newer-wins（updatedAtMs 较新者胜），不受
+  // protectSmartDurations 限制——它不是天气派生的单轮时长，而是跨设备
+  // 延续的估计状态；非法形状一律拒绝，不落进本地 schedule。
+  const remoteEquivalentOn = normalizeSmartEquivalentOnState(remote.smartEquivalentOn);
+  if (remoteEquivalentOn) {
+    const localEquivalentOn = normalizeSmartEquivalentOnState(localSchedule?.smartEquivalentOn);
+    if (!localEquivalentOn
+        || remoteEquivalentOn.updatedAtMs > localEquivalentOn.updatedAtMs) {
+      out.smartEquivalentOn = remoteEquivalentOn;
+      changed = true;
+    }
   }
 
   return { changed, fields: out };
@@ -526,6 +561,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     SYNC_PHASE_SCHEMA_VERSION,
     SYNC_FIELDS,
+    normalizeSmartEquivalentOnState,
     composeSyncPayload,
     computePhaseAdoption,
     computeConfigDiff,

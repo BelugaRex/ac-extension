@@ -491,10 +491,17 @@ function updateSafetynetWarning(message) {
 function renderBalanceEstimate(schedule) {
   const rawBalance = schedule?.balanceMinutes ?? schedule?.actualStatus?.balanceMinutes;
   const balance = rawBalance === null || rawBalance === '' ? NaN : Number(rawBalance);
+  // 智能模式的 on/off 每半点被天气决策重写，直接喂会把「单轮建议」当稳态外推；
+  // 改喂稳态等效 on 分钟（smartEquivalentOn）折算的等效周期，与 PWM 共用
+  // estimateBalanceExhaustion 的同一公式。τ 无状态时折算返回 null → 自然隐藏，
+  // 不设显示门、不显示「数据积累中」类标识。
+  const cycle = schedule?.smartMode?.enabled === true
+    ? smartEquivalentCycleForEstimate({ tau: schedule?.smartEquivalentOn?.value })
+    : { onMinutes: schedule?.onMinutes, offMinutes: schedule?.offMinutes };
   const estimate = estimateBalanceExhaustion({
     balanceMinutes: balance,
-    onMinutes: schedule?.onMinutes,
-    offMinutes: schedule?.offMinutes
+    onMinutes: cycle?.onMinutes,
+    offMinutes: cycle?.offMinutes
   });
   const displayAt = Number(estimate?.displayAt);
   if (!schedule?.enabled || !Number.isFinite(balance) || balance < 0
