@@ -17,16 +17,28 @@
     return null;
   }
 
-  function estimateBalanceExhaustion({ balanceMinutes, onMinutes, offMinutes, now = Date.now() } = {}) {
-    const balance = Number(balanceMinutes);
-    const on = Number(onMinutes);
-    const off = Number(offMinutes);
-    const nowMs = Number(now);
+  // 严格分钟转换：null / undefined / '' / 布尔一律非法，避免 `Number(null) === 0`
+  // 把「字段缺失」静默当成「0 分钟」。与 smart-mode.js 的 finiteNumber 同一约定。
+  // 这个区别是实质的：off=0 现在表示「连轴转、duty=1」，缺字段绝不能被当成它。
+  function finiteMinutes(value) {
+    if (value === null || value === undefined || value === ''
+        || typeof value === 'boolean') {
+      return null;
+    }
+    const minutes = Number(value);
+    return Number.isFinite(minutes) ? minutes : null;
+  }
 
-    if (!Number.isFinite(balance) || balance < 0
-        || !Number.isFinite(on) || on <= 0
-        || !Number.isFinite(off) || off < 0
-        || !Number.isFinite(nowMs) || nowMs < 0) {
+  function estimateBalanceExhaustion({ balanceMinutes, onMinutes, offMinutes, now = Date.now() } = {}) {
+    const balance = finiteMinutes(balanceMinutes);
+    const on = finiteMinutes(onMinutes);
+    const off = finiteMinutes(offMinutes);
+    const nowMs = finiteMinutes(now);
+
+    if (balance === null || balance < 0
+        || on === null || on <= 0
+        || off === null || off < 0
+        || nowMs === null || nowMs < 0) {
       return null;
     }
 

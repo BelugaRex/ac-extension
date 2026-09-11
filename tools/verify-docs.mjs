@@ -20,8 +20,7 @@
 // 设计约束：所有断言必须**与版本号无关**——不写死 0.9.x。版本一致性以
 // `manifest.json` 为唯一真相源反查文档。
 
-import { execFileSync } from 'node:child_process';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -85,35 +84,64 @@ function lineCount(source) {
 
 const REGISTRY = `${VSCODE_DIR}/_PROTECTED-FILES.md`;
 
+// 只取某个二级标题到下一个二级标题之间的正文。清册里若出现示例表，全文件扫描会把
+// 示例行的首个反引号单元格误当成路径；限定小节同时也让「路径必须列在受保护文件表
+// 里」这件事变得可断言。
+function extractSection(source, heading) {
+  const start = source.indexOf(`## ${heading}`);
+  if (start < 0) return null;
+  const rest = source.slice(start);
+  const next = rest.indexOf('\n## ', 1);
+  return next < 0 ? rest : rest.slice(0, next);
+}
+
 async function verifyProtectedFiles() {
   const registry = await read(REGISTRY);
   check(registry !== null, 'protected file registry exists', REGISTRY);
   if (registry === null) return;
 
-  // 清册表格行形如：| `.vscode/xxx.md` | 用途 | 理由 |
-  const listed = [...registry.matchAll(/^\|\s*`([^`]+)`\s*\|/gm)]
-    .map((match) => match[1].trim())
-    .filter((entry) => entry.startsWith(`${VSCODE_DIR}/`));
+  const section = extractSection(registry, '受保护文件');
+  check(section !== null, 'registry has a 受保护文件 section', REGISTRY);
+  if (section === null) return;
 
-  check(listed.length > 0, 'registry lists at least one protected path', `${listed.length}`);
-  for (const entry of listed) {
+  // 行形如：| `.vscode/xxx.md` | 用途 | 理由 |
+  const rows = [...section.matchAll(/^\|\s*`([^`]+)`\s*\|([^|]*)\|/gm)]
+    .map((match) => ({ path: match[1].trim(), purpose: match[2].trim() }));
+
+  check(rows.length > 0, 'registry table lists at least one protected path', `${rows.length}`);
+  for (const row of rows) {
     // 0 字节也算存在：空占位可能是作者尚未回填，不是可删的临时物。
-    check(await exists(entry), 'protected file exists', entry);
+    check(await exists(row.path), 'protected file exists', row.path);
   }
 
-  // 防护层 1 + 2：原始 DOM 存档必须带 HTML 注释标头且为只读位。
-  const domArchives = [`${VSCODE_DIR}/开机+已设置好定时.md`, `${VSCODE_DIR}/关机.md`];
+  // 前缀策略显式断言，而不是静默过滤掉不合规条目——过滤等于漏检。
+  const outsideVscode = rows.map((row) => row.path)
+    .filter((entry) => !entry.startsWith(`${VSCODE_DIR}/`));
+  check(outsideVscode.length === 0,
+    'registry paths all live under .vscode/ (extend the checker if this changes)',
+    outsideVscode.join(', '));
+
+  // DOM 存档从清册派生，而不是在代码里再抄一份名单：清册新增第三个原始 DOM 存档
+  // 时，防护层检查会自动覆盖它，而不是只查存在性却跳过 0444/标头。
+  // 可机读线索只有「用途」列：两条原始存档都是「UST 房控页 …」，其余受保护文件
+  // 都不是页面快照（其中一条写「同上」，所以不能只认 `DOM` 字样）。
+  const domArchives = rows
+    .filter((row) => row.purpose.includes('房控页') || row.purpose.includes('DOM'))
+    .map((row) => row.path);
+  check(domArchives.length >= 2,
+    'registry marks the raw DOM archives in its purpose column',
+    `只识别到 ${domArchives.length} 条；请在用途列写明「UST 房控页」或扩展选择器`);
   for (const entry of domArchives) {
     const source = await read(entry);
     check(source !== null, 'DOM archive exists', entry);
     if (source === null) continue;
-    check(
-      source.startsWith('<!--') && source.slice(0, 400).includes('受保护文件'),
-      'DOM archive keeps the protection header',
-      entry
-    );
+    // 结构判定而非字节偏移：允许标头被重写，也允许前置空行或 BOM。
+    check(/<!--[\s\S]{0,600}受保护文件/.test(source.slice(0, 800)),
+      'DOM archive keeps the protection header', entry);
+    // 判「没有写位」而不是精确 0444：0400 / 0440 等只读位同样合格。
     const bits = await mode(entry);
-    check(bits === 0o444, 'DOM archive is read-only (0444)', `${entry} = ${bits?.toString(8)}`);
+    check(bits !== null && (bits & 0o222) === 0,
+      'DOM archive is read-only (no write bit)', `${entry} = ${bits?.toString(8)}`);
   }
 }
 
@@ -143,40 +171,33 @@ async function verifySuiteBudget() {
 // 3) 归档承接：被压缩掉的历史必须仍可追溯
 // ---------------------------------------------------------------
 
-const ARCHIVE_BASELINES = [
-  'progress-v0.5.6-v0.7.0.md',
-  'progress-v0.7.0-v0.8.1.md'
-];
-
 async function verifyArchives() {
-  for (const name of ARCHIVE_BASELINES) {
+  let entries = [];
+  try {
+    entries = (await readdir(path.join(repositoryRoot, ARCHIVE_DIR)))
+      .filter((name) => name.endsWith('.md'))
+      .sort();
+  } catch {
+    entries = [];
+  }
+  check(entries.length >= 2,
+    'archives directory holds archived planning files', `${entries.length}`);
+
+  const contents = [];
+  for (const name of entries) {
     const source = await read(`${ARCHIVE_DIR}/${name}`);
-    check(source !== null && source.length > 500, 'baseline archive is non-empty', name);
+    check((source?.length ?? 0) > 500, 'archive is non-empty', name);
+    contents.push(source ?? '');
   }
 
-  // 2026-09-11 去重时被压缩掉的两份逐字原文。ZIP 不入 Git、`.vscode` 又在
-  // .gitignore 里，各版本 ZIP SHA-256 在工作区内的唯一副本就是这份归档。
-  const findingsArchive = await read(`${ARCHIVE_DIR}/findings-2026-09-11-pre-merge.md`);
-  check(
-    findingsArchive !== null && findingsArchive.length > 5000,
-    'pre-merge findings archive is non-empty',
-    `${findingsArchive?.length ?? 0} chars`
-  );
-  check(
-    typeof findingsArchive === 'string' && findingsArchive.includes('冷启动先验'),
-    'pre-merge findings archive retains merged-away sections'
-  );
-
-  const progressArchive = await read(`${ARCHIVE_DIR}/progress-2026-09-11-pre-merge.md`);
-  check(
-    progressArchive !== null && progressArchive.length > 5000,
-    'pre-merge progress archive is non-empty',
-    `${progressArchive?.length ?? 0} chars`
-  );
-  check(
-    typeof progressArchive === 'string' && /ZIP SHA-256 `[0-9a-f]{64}`/.test(progressArchive),
-    'pre-merge progress archive retains full ZIP SHA-256 values'
-  );
+  // 不指名具体文件：归档轮换、改名、继续切分都不应让检查失败，但这两条不变量
+  // 必须有文件承载。各版本 ZIP SHA-256 在工作区内的唯一副本就在归档里——
+  // ZIP 不入 Git，`.vscode/` 又被 gitignore。
+  const all = contents.join('\n');
+  check(/ZIP SHA-256 `[0-9a-f]{64}`/.test(all),
+    'some archive retains full ZIP SHA-256 values (ZIP is not in git)');
+  check(all.includes('冷启动先验'),
+    'some archive retains content compressed out of findings.md');
 }
 
 // ---------------------------------------------------------------
@@ -185,21 +206,23 @@ async function verifyArchives() {
 
 const ZHINAN = `${VSCODE_DIR}/ac-ust指北.md`;
 
+// 只做**正向断言**：要求当前真值出现在指北里，不禁止提及被替换掉的旧值。
+// 早先的写法用 `!includes(旧串)`，结果把「已从 :10/:50 改为 :25/:55」这类**记录
+// 决策**的合法文字判成违规，也把「决定不显示过渡态标识」这种该被记下来的决策
+// 变成禁区，自相矛盾。正向断言同样能挡住「指北还停在旧值」，而且允许记录历史。
+// 残余风险：指北若同时写旧值和新值且旧值放在肯定句里，本检查看不出——由人工复核。
 const ZHINAN_REQUIRED = [
   'updateSmartEquivalentOnMinutes',
   'smartEquivalentCycleForEstimate',
+  'isSmartNoRunSentinel',
   '`offMinutes === 0`',
   '`duty = on/(on+off)`',
   '`weather.fetchedAt`',
+  '`:25`/`:55`',
+  'PAGE_TIMER_WRITE_TIMEOUT_MS`（80s',
   'leveldb-forensics.py',
   'duty-scalar-test.py',
   'verify-docs.mjs'
-];
-
-const ZHINAN_FORBIDDEN = [
-  ['`:10`/`:50`', '天气预取槽位已是 :25/:55'],
-  ['过渡态标识', '作者已定不显示任何「数据积累中」类标识'],
-  ['PAGE_TIMER_WRITE_TIMEOUT_MS=60000', '探针上限已是 80000']
 ];
 
 async function verifyZhinan() {
@@ -209,9 +232,6 @@ async function verifyZhinan() {
 
   for (const needle of ZHINAN_REQUIRED) {
     check(source.includes(needle), 'zhinan documents current invariant', needle);
-  }
-  for (const [needle, why] of ZHINAN_FORBIDDEN) {
-    check(!source.includes(needle), 'zhinan drops superseded wording', `${needle} — ${why}`);
   }
 
   // 受保护文件硬约束段必须仍在（防护层 3）。
@@ -233,23 +253,24 @@ async function verifySourceAgreement() {
 
   const billing = await read('billing-helpers.js');
   if (typeof billing === 'string') {
-    // 只校验守卫行本身：注释里会提到被替换掉的旧守卫 off <= 0，不算违规。
-    const guardLines = billing
-      .split('\n')
-      .filter((line) => line.includes('!Number.isFinite(off)'));
-    check(guardLines.length === 1, 'billing guard appears exactly once', `${guardLines.length}`);
-    check(
-      guardLines.length === 1 && guardLines[0].includes('off < 0'),
-      'billing guard accepts off === 0 (run-through duty = 1)',
-      guardLines[0]?.trim()
-    );
+    // off 必须走严格转换：`Number(null) === 0` 会把「字段缺失」静默当成
+    // off = 0（连轴转、duty = 1），返回一个明确乐观的估算而不是 null。
+    check(billing.includes('const off = finiteMinutes(offMinutes);'),
+      'billing converts offMinutes strictly (missing must not become 0)');
+    check(/off === null \|\| off < 0/.test(billing),
+      'billing guard rejects missing off but accepts off === 0 (run-through duty = 1)');
   } else {
     check(false, 'billing-helpers.js readable');
   }
 
   const smartMode = await read('smart-mode.js');
   if (typeof smartMode === 'string') {
-    const exported = smartMode.slice(smartMode.lastIndexOf('return {'));
+    // 切片靠位置（模块末尾的 IIFE return）。模块内一旦出现更靠后的 `return {`，
+    // 切片会指错地方——先自校验切片里含一个必然导出的符号，避免静默假通过。
+    const exported = smartMode.slice(smartMode.lastIndexOf('\n  return {'));
+    check(exported.includes('SMART_MODE'),
+      'smart-mode.js export block extraction is sane',
+      '切片内应含 SMART_MODE');
     check(
       exported.includes('updateSmartEquivalentOnMinutes'),
       'smart-mode.js exports updateSmartEquivalentOnMinutes'
@@ -278,17 +299,19 @@ async function verifySourceAgreement() {
     : 0;
   check(tauCases >= 7, 'smart-mode-cases pins the τ estimator', `${tauCases} assertions`);
 
-  // 指北声明的闹钟职责必须都能在 background.js 找到。
+  // 指北声明的闹钟职责必须都能在 background.js 找到。字符类含数字，因为
+  // `ac-close-tab-` 这类动态前缀在运行时会拼上数字 id。指北只读一次。
+  const zhinan = await read(ZHINAN);
   const background = await read('background.js');
   const alarms = typeof background === 'string'
-    ? [...new Set([...background.matchAll(/'(ac-[a-z-]+)'/g)].map((match) => match[1]))]
-    : [];
-  const declaredAlarms = typeof (await read(ZHINAN)) === 'string'
-    ? [...new Set([...(await read(ZHINAN)).matchAll(/`(ac-[a-z-]+)`/g)].map((m) => m[1]))]
+    ? new Set([...background.matchAll(/'((?:ac-)[a-z0-9_-]+)'/g)].map((match) => match[1]))
+    : new Set();
+  const declaredAlarms = typeof zhinan === 'string'
+    ? [...new Set([...zhinan.matchAll(/`((?:ac-)[a-z0-9_-]+)`/g)].map((m) => m[1]))]
     : [];
   check(declaredAlarms.length > 0, 'zhinan declares alarm responsibilities');
   for (const alarm of declaredAlarms) {
-    check(alarms.includes(alarm), 'declared alarm exists in background.js', alarm);
+    check(alarms.has(alarm), 'declared alarm exists in background.js', alarm);
   }
 }
 
@@ -323,43 +346,18 @@ async function verifyVersionAgreement() {
 }
 
 // ---------------------------------------------------------------
-// 7) 软断言：会随提交自然变化的数字
+// 7) 未推送状态：只断言「已声明」，不比对数字
 // ---------------------------------------------------------------
 
-async function verifyCommitDrift() {
-  const state = await read(`${PLAN_DIR}/progress.md`);
-  const plan = await read(`${PLAN_DIR}/task_plan.md`);
-  const stated = [state, plan]
-    .filter((source) => typeof source === 'string')
-    .map((source) => source.match(/`origin`\s*\*\*(\d+)\s*个提交/)?.[1])
-    .filter((value) => value !== undefined)
-    .map(Number);
-  // 解析不到就报警告，不静默返回：静默空跑会让这条检查在被改写措辞后永久失效，
-  // 而它正是当初抓到「文档写 11、实际 12」的那条。
-  if (stated.length === 0) {
-    warn(false, 'stated unpushed commit count was parsed from the planning files',
-      '未匹配到「`origin` **N 个提交」句式，本项检查已失效');
-    return;
+async function verifyUnpushedNote() {
+  // 早先比对「领先 N 个提交」的精确数字，但那个数字每提交一次就漂移一次，是纯粹的
+  // 维护税（本项目已为它改过四次）。改为断言两个文件都声明了未推送状态，并把数字
+  // 从文档里去掉——消除这类错误，而不是持续修它。
+  for (const file of ['task_plan.md', 'progress.md']) {
+    const source = await read(`${PLAN_DIR}/${file}`);
+    check(typeof source === 'string' && /未\s*push|未推送/.test(source),
+      `${file} states that the branch has unpushed commits`);
   }
-
-  const unique = [...new Set(stated)];
-  warn(unique.length === 1, 'planning files agree on unpushed commit count', unique.join(' vs '));
-
-  let actual = null;
-  try {
-    actual = Number(execFileSync(
-      'git',
-      ['rev-list', '--count', 'origin/beta-rex..HEAD'],
-      { cwd: repositoryRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
-    ).trim());
-  } catch {
-    return; // 无 remote 或无上游：无法比对，不算违规
-  }
-  warn(
-    unique.length === 1 && unique[0] === actual,
-    'stated unpushed commit count matches git',
-    `文档 ${unique.join('/')} vs 实际 ${actual}`
-  );
 }
 
 // ---------------------------------------------------------------
@@ -371,7 +369,7 @@ async function main() {
   await verifyZhinan();
   await verifySourceAgreement();
   await verifyVersionAgreement();
-  await verifyCommitDrift();
+  await verifyUnpushedNote();
 
   for (const warning of warnings) {
     console.log(`  ! ${warning}`);

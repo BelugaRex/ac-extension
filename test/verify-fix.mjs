@@ -479,6 +479,20 @@ async function runTests() {
     'runThrough: 页面定时器 30 分钟 = 下一半点边界保险丝');
   assertPass(smartPhase.smartPageTimerTargetAt(26, rtBoundary) === 0,
     'runThrough: 仅整周期 30 放行，26~29 分钟仍拒绝');
+  // on/off 这一对字段承载三种含义：普通占空比对、30/0 连轴转、30/30「本轮不运行」
+  // 哨兵。哨兵必须归一化成 0 分钟需求；误当连轴转会得出完全相反的运行计划。
+  assertPass(smartPhase.isSmartNoRunSentinel({ onMinutes: 30, offMinutes: 30 }) === true
+      && smartPhase.isSmartNoRunSentinel({ onMinutes: 30, offMinutes: 0 }) === false
+      && smartPhase.isSmartNoRunSentinel({ onMinutes: 25, offMinutes: 30 }) === false
+      && smartPhase.isSmartNoRunSentinel({}) === false
+      && smartPhase.isSmartNoRunSentinel({ onMinutes: '30', offMinutes: '30' }) === true,
+    'runThrough: 30/30 是「本轮不运行」哨兵，30/0 才是连轴转，两者不可混淆');
+  // 跨文件等式：smart-phase.js 的 FULL_CYCLE_MINUTES 与 smart-mode.js 的
+  // SMART_MODE.CYCLE_MINUTES 描述同一个 30 分钟周期，因加载顺序与 Node 单独
+  // import 而无法共享常量，靠这条把两侧钉死，任何一侧改动立即变红。
+  assertPass(smartMode.SMART_MODE.CYCLE_MINUTES === 30
+      && smartPhase.smartPageTimerTargetAt(30, rtBoundary) === rtBoundary + 30 * 60000,
+    'runThrough: 周期常量在 smart-phase 与 smart-mode 两侧同为 30 分钟');
   const rtPlannedOnAt = rtBoundary + 10 * 60000;
   const rtStartPlan = smartPhase.planSmartStep({
     enabled: true,
@@ -1272,6 +1286,24 @@ async function runTests() {
         balanceMinutes: 60, onMinutes: 0, offMinutes: 0
       }) === null,
     '5i: 拒绝负关机时长与零开机时长');
+  // 字段缺失 ≠ 0 分钟。`Number(null) === 0` 会让 off=0（连轴转、duty=1）凭空成立，
+  // 于是返回一个明确乐观的估算而不是 null；balance=null 更会显示「可用至此刻」。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 60, onMinutes: 15, offMinutes: null, now: estimateNow
+  }) === null
+      && estimateBalanceExhaustion({
+        balanceMinutes: 60, onMinutes: 15, offMinutes: '', now: estimateNow
+      }) === null
+      && estimateBalanceExhaustion({
+        balanceMinutes: null, onMinutes: 15, offMinutes: 45, now: estimateNow
+      }) === null
+      && estimateBalanceExhaustion({
+        balanceMinutes: '', onMinutes: 15, offMinutes: 45, now: estimateNow
+      }) === null
+      && estimateBalanceExhaustion({
+        balanceMinutes: 60, onMinutes: null, offMinutes: 45, now: estimateNow
+      }) === null,
+    '5i: 缺失/空字符串字段不得被当作 0 分钟（尤其 off=0 的连轴转语义）');
   // 智能模式同构：等效 on 分钟 τ 折算成 (on, off) 后走同一条 PWM 公式。
   assertPass(Math.abs(estimateBalanceExhaustion({
     balanceMinutes: 120,

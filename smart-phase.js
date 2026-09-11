@@ -16,11 +16,26 @@
   const ON_WINDOW_MS = MINUTE_MS;
   const MIN_ON_RUNWAY_MINUTES = 5;
   const ON_MAX_MINUTES = 25;
+  // 数值上必须等于 smart-mode.js 的 SMART_MODE.CYCLE_MINUTES：两处描述的是
+  // 同一个 30 分钟控制周期。无法共享同一常量，因为 background.js 的
+  // importScripts 先加载 smart-phase.js 后加载 smart-mode.js，且两个模块在 Node
+  // 测试里各自被单独 import。等式由 test/verify-fix.mjs 交叉钉死，任一侧改动即红。
   const FULL_CYCLE_MINUTES = 30;
   const ALARM_TOLERANCE_MS = 1500;
 
   function smartPhaseNow(opts = {}) {
     return Number.isFinite(opts.now) ? opts.now : Date.now();
+  }
+
+  // onMinutes/offMinutes 这一对字段承载三种含义，读代码时必须分清：
+  //   1) 普通占空比对（如 20/10）
+  //   2) 30/0 —— 连轴转，整周期开启
+  //   3) 30/30 —— 「本轮不运行」哨兵（历史 storage 编码），语义等于需求 0 分钟
+  // 只有第 3 种需要归一化。把它误当成连轴转会得出完全相反的运行计划，所以抽成
+  // 具名谓词，避免同一个魔法数对在三处各比一遍。
+  function isSmartNoRunSentinel(schedule) {
+    return Number(schedule?.onMinutes) === FULL_CYCLE_MINUTES
+      && Number(schedule?.offMinutes) === FULL_CYCLE_MINUTES;
   }
 
   function smartHalfHourBoundaryAtOrBefore(timestamp) {
@@ -92,11 +107,9 @@
       return { kind: 'noop', reason: 'smart-mode-disabled' };
     }
 
-    const storedOnMinutes = Number(schedule.onMinutes);
-    const onMinutes = storedOnMinutes === 30
-      && Number(schedule.offMinutes) === 30
+    const onMinutes = isSmartNoRunSentinel(schedule)
       ? 0
-      : storedOnMinutes;
+      : Number(schedule.onMinutes);
     const alarmAt = Number(opts.alarmScheduledAt);
     const boundaryAt = normalizeSmartHalfHourAlarmBoundary(alarmAt);
     const nextBoundaryAt = nextSmartHalfHourBoundary(now);
@@ -348,10 +361,9 @@
   function planSmartOnAfterConfirmedOff(schedule, opts = {}) {
     const now = smartPhaseNow(opts);
     const confirmedOffAt = Number(opts?.confirmedOffAt);
-    const storedOnMinutes = Number(schedule?.onMinutes);
-    const noRunSentinel = storedOnMinutes === 30
-      && Number(schedule?.offMinutes) === 30;
-    const onMinutes = noRunSentinel ? 0 : storedOnMinutes;
+    const onMinutes = isSmartNoRunSentinel(schedule)
+      ? 0
+      : Number(schedule?.onMinutes);
     const validOnDuration = Number.isInteger(onMinutes)
       && onMinutes >= 0
       && onMinutes <= ON_MAX_MINUTES;
@@ -430,10 +442,9 @@
     );
     const allowDue = opts?.allowDue === true;
     const requirePlannedAt = opts?.requirePlannedAt === true;
-    const storedOnMinutes = Number(schedule?.onMinutes);
-    const onMinutes = storedOnMinutes === 30 && Number(schedule?.offMinutes) === 30
+    const onMinutes = isSmartNoRunSentinel(schedule)
       ? 0
-      : storedOnMinutes;
+      : Number(schedule?.onMinutes);
     if (!schedule?.enabled
         || schedule?.smartMode?.enabled !== true
         || nextAction !== 'on') {
@@ -714,6 +725,7 @@
     isHalfHourBoundary,
     normalizeHalfHourAlarmBoundary,
     nextHalfHourBoundaryAtOrAfter,
-    nextSafePageTimerTargetAt
+    nextSafePageTimerTargetAt,
+    isSmartNoRunSentinel
   });
 });
