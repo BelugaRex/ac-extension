@@ -220,6 +220,8 @@ const ZHINAN_REQUIRED = [
   '`weather.fetchedAt`',
   '`:25`/`:55`',
   'PAGE_TIMER_WRITE_TIMEOUT_MS`（80s',
+  'PAGE_TIMER_EXTEND_MIN_SLACK_MS',
+  'smart-runthrough-extend-skipped',
   'leveldb-forensics.py',
   'duty-scalar-test.py',
   'verify-docs.mjs'

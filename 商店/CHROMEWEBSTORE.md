@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.15 |
+| 版本 | 0.9.16 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.15 更新说明
+## 0.9.16 更新说明
+
+### 中文
+
+修复热夜智能控制反复「关机又开机」：决定「是否延长关机时间」的门槛此前用的是最坏情况下的写入超时（80 秒），而评估只提前 120 秒，于是后台在后台唤醒晚于 40 秒就放弃延长 —— 关机时间照常在整点生效（空调停），5 分钟后才重新开启，最热的几小时里每小时来回两次，对压缩机很伤。现在只要还剩 15 秒就尝试写入：写入被打断的结果与放弃相同，但成功就整夜不中断。这类情况也会在诊断里留下记录，不再出现「诊断全绿而空调在停机」。
+
+### English
+
+Fixed repeated off-then-on cycling during hot-night smart control. The check that decides whether to extend the shutdown fuse used the worst-case write timeout (80 s) while the re-evaluation only runs 120 s ahead, so a worker waking up more than 40 s late would give up extending: the shutdown time still took effect on the hour (AC stops) and the AC was reopened 5 minutes later — up to twice an hour during the hottest hours, which is hard on the compressor. Extension is now attempted whenever 15 s or more remain; an interrupted write behaves exactly like giving up, but a successful one keeps the AC running all night. These events now also leave a diagnostic record instead of showing "all green" while the AC is cycling.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,8 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 The estimated-temperature label now matches the value: the readout uses the apparent temperature (with humidity/wind correction) while the label still said "indoor", which made the numbers look inconsistent when checked by hand (26.6 °C → 11 min, but 24.0 °C indoor would give only 3 min).
-
-## Previous release notes
 
 ### 中文
 
@@ -262,12 +270,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.15.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.16.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.15.zip`。
+2. 上传 `releases/ac-ust-v0.9.16.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
