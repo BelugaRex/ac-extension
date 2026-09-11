@@ -2372,7 +2372,7 @@ async function runTests() {
       && !backgroundSource.includes('chrome.windows.update(')
       && !/active:\s*true/.test(backgroundSource),
     '9N-1: 后台执行绝不取消最小化、聚焦窗口或激活标签，失败也不置前兜底');
-  assertPass(setTimerBody.includes('chrome.tabs.create({ url: AC_PAGE, active: false })')
+  assertPass(setTimerBody.includes('createHiddenHomeTab({ cleanupDelayMinutes: 10 })')
       && !setTimerBody.includes('chrome.tabs.query('),
     '9O: 页面定时器每次使用新的隐藏页，不复用用户页或长期被节流的旧页');
   assertPass(setTimerBody.includes('const created = await createHiddenWriteTab();')
@@ -2411,7 +2411,7 @@ async function runTests() {
       && backgroundSource.includes('pageTimerTargetAt'),
     '9P: OFF 只接受带绝对到期时间且仍新鲜的页面定时器证明');
   assertPass(newTabBody.includes('finally')
-      && newTabBody.includes('ac-close-tab-${tabId}')
+      && newTabBody.includes('scheduleHiddenTabCleanup(tabId, 1)')
       && !newTabBody.includes('if (result?.success)'),
     '9Q: 自动创建的开机标签无论成功失败都会安排回收');
 
@@ -2787,7 +2787,7 @@ async function runTests() {
 
   assertPass(toggleOnceBody.includes('tabs.find(tab => isACHomePageTab(tab) && !tab.discarded)')
       && !toggleOnceBody.includes('tabs[0]')
-      && toggleOnceBody.includes('chrome.tabs.create({ url: AC_PAGE, active: false })')
+      && toggleOnceBody.includes('await createHiddenHomeTab()')
       && getStatusBody.includes('tabs.find(candidate => isACHomePageTab(candidate) && !candidate.discarded)')
       && getStatusBody.includes('[await getExactACHomeTab(controlTabId)]')
       && !getStatusBody.includes('tabs[0]')
@@ -3331,7 +3331,7 @@ async function runTests() {
       && !verifyBody.includes('chrome.tabs.update(')
       && !verifyBody.includes('sourceWasAutoCreated')
       && verifyBody.includes('for (let attempt = 0; attempt < PAGE_TIMER_PERSISTENCE_VERIFY_DELAYS_MS.length; attempt++)')
-      && verifyBody.includes("chrome.tabs.create({ url: AC_PAGE, active: false })"),
+      && verifyBody.includes('await createHiddenHomeTab()'),
     '11A: 写入来源页绝不刷新/导航；每次验证均使用独立临时隐藏页');
   assertPass(verifyBody.includes("{ action: 'getPageTimer' }")
       && verifyBody.includes('isPersistedPageTimerMatch(readback, expectedValue)')
@@ -7716,6 +7716,13 @@ return { reapplySmartSensitivityNow };`
     '\nasync function requestTimerBasedShutdown',
     'setPageTimer finite recovery'
   );
+  // setPageTimer 切片内的写入页/验证页/会话回收都走统一标签原子，eval 前须拼入真源码。
+  const hiddenTabHelpersSource17 = extractSourceSection(
+    backgroundSource,
+    'function scheduleHiddenTabCleanup(tabId',
+    'async function consolidateACTabs()',
+    'hidden tab factory atoms 17'
+  );
   const loadPageTimerRecovery17 = new Function(
     'schedule',
     'chrome',
@@ -7735,7 +7742,7 @@ return { reapplySmartSensitivityNow };`
     'AC_PAGE',
     'PAGE_TIMER_WRITE_TIMEOUT_MS',
     'PAGE_TIMER_WRITE_BUDGET_MS',
-    `${sharedPredicateAtomsSource17}\n${pageTimerRecoverySource17}; return { setPageTimer };`
+    `${sharedPredicateAtomsSource17}\n${hiddenTabHelpersSource17}\n${pageTimerRecoverySource17}; return { setPageTimer };`
   );
 
   const createPageTimerRecoveryHarness17 = (
@@ -7941,6 +7948,32 @@ return { reapplySmartSensitivityNow };`
       && bfcacheRecovery17.calls.windowUpdates.length === 0
       && bfcacheRecovery17.calls.tabUpdates.length === 0,
     '17K: BFCache 断口先刷新隐藏写入页再重注入重试，不抢焦点、不另建页');
+
+  // 17L: 隐藏 home 标签原子化——生产代码唯一 tabs.create 入口 + 标签收敛契约。
+  assertPass(backgroundSource.includes('async function createHiddenHomeTab(')
+      && backgroundSource.includes('function scheduleHiddenTabCleanup(tabId')
+      && backgroundSource.includes('async function consolidateACTabs()'),
+    '17L: createHiddenHomeTab 工厂、scheduleHiddenTabCleanup 回收与 consolidateACTabs 收敛原子存在');
+  {
+    const factoryStart17L = backgroundSource.indexOf('async function createHiddenHomeTab(');
+    const factoryEnd17L = backgroundSource.indexOf('\nasync function consolidateACTabs(', factoryStart17L);
+    const factoryBody17L = factoryEnd17L > factoryStart17L
+      ? backgroundSource.slice(factoryStart17L, factoryEnd17L)
+      : '';
+    const createCount17L = (backgroundSource.match(/chrome\.tabs\.create\(/g) || []).length;
+    assertPass(factoryBody17L.includes('chrome.tabs.create({ url: AC_PAGE, active: false })')
+        && factoryBody17L.includes('scheduleHiddenTabCleanup(tab.id, cleanupDelayMinutes)'),
+      '17L-1: 工厂内创建 active:false 精确 home 页并统一登记 ac-close-tab-* 兜底回收闹钟');
+    assertPass(createCount17L === 1,
+      `17L-2: 生产 background 只允许工厂内一处 chrome.tabs.create，当前 ${createCount17L} 处`);
+    assertPass(backgroundSource.includes('await createHiddenHomeTab()')
+        && backgroundSource.includes('await createHiddenHomeTab({ cleanupDelayMinutes: 10 })'),
+      '17L-3: toggle 操作页、读回验证页、定时器写入页统一走工厂，仅兜底延迟不同');
+  }
+  assertPass(backgroundSource.includes('homeTabs.filter(tab => tab.pinned)')
+      && backgroundSource.includes('(tab.id > latest.id ? tab : latest)')
+      && backgroundSource.includes('consolidateACTabs().catch'),
+    '17L-4: 收敛规则=有 pinned 保留最新 pinned，否则保留最新一个；看门狗周期兜底调用');
 
   const ambiguousFailures17 = [
     {

@@ -3849,12 +3849,10 @@ async function verifyPageTimerPersistence(
         return staleVerificationResult();
       }
 
-      const verifierTab = await chrome.tabs.create({ url: AC_PAGE, active: false });
-      verifierTabId = verifierTab?.id || null;
-      if (!verifierTabId) throw new Error('无法创建页面定时器验证标签页');
-      // 兜底回收闹钟：每轮验证页若 SW 在 sleep(30000) 窗口被杀导致 finally 不执行，
-      // 1 分钟后该闹钟兜底关闭隐藏标签，避免泄漏。与 setPageTimer / _toggleOnNewTab 同模式。
-      chrome.alarms.create(`ac-close-tab-${verifierTabId}`, { delayInMinutes: 1 });
+      const verifierTab = await createHiddenHomeTab();
+      verifierTabId = verifierTab.id;
+      // 兜底回收闹钟已由工厂统一登记（1 分钟）：SW 在 sleep 窗口被杀导致
+      // finally 不执行时，闹钟到点仍会关闭隐藏标签，避免泄漏。
 
       const pageReady = await waitForTabReady(verifierTabId, 30000);
       if (!pageReady) throw new Error('页面定时器验证页等待就绪超时');
@@ -3897,8 +3895,8 @@ async function verifyPageTimerPersistence(
       // setPageTimer finally 中已有的 ac-close-tab-* 延迟回收逻辑统一处理。
       if (verifierTabId) {
         try { await chrome.tabs.remove(verifierTabId); } catch (_) { /* tab may already be closed */ }
-        // 标签已正常回收，清掉上面登记的兜底闹钟，避免误关后续重用同 id 的标签。
-        try { await chrome.alarms.clear(`ac-close-tab-${verifierTabId}`); } catch (_) { /* alarm may already fire or absent */ }
+        // 标签已正常回收，清掉工厂登记的兜底闹钟，避免误关后续重用同 id 的标签。
+        await clearHiddenTabCleanupAlarm(verifierTabId);
       }
     }
   }
@@ -4260,14 +4258,15 @@ async function setPageTimer(
     if (autoCreatedTabIds.length >= 1) {
       return { failure: { success: false, error: '页面定时器隐藏写入页已达到上限' } };
     }
-    const tab = await chrome.tabs.create({ url: AC_PAGE, active: false });
-    if (!Number.isInteger(tab?.id)) {
+    let tab;
+    try {
+      tab = await createHiddenHomeTab({ cleanupDelayMinutes: 10 });
+    } catch (_) {
       return { failure: { success: false, error: t('bgPageTimerNoTab') } };
     }
     autoCreatedTabIds.push(tab.id);
-    // 在任何长等待前登记 SW 被逐出时的兜底回收；给两次写入及三轮读回留足时间。
-    // 正常退出仍由 finally 改为一分钟回收，不中断服务器的异步提交。
-    await chrome.alarms.create(`ac-close-tab-${tab.id}`, { delayInMinutes: 10 });
+    // 在任何长等待前登记 SW 被逐出时的兜底回收（工厂已挂 10 分钟闹钟）；给两次写入及
+    // 三轮读回留足时间。正常退出仍由 finally 改为一分钟回收，不中断服务器的异步提交。
     if (!pageTimerWriteIsCurrent()) {
       return { failure: staleWriteResult() };
     }
@@ -4478,7 +4477,7 @@ async function setPageTimer(
   } finally {
     for (const tabId of autoCreatedTabIds) {
       if (tabId === retainedControlTabId) continue;
-      chrome.alarms.create(`ac-close-tab-${tabId}`, { delayInMinutes: 1 });
+      scheduleHiddenTabCleanup(tabId, 1);
     }
   }
 }
@@ -4736,7 +4735,7 @@ async function armPowerOffTimerEnsuringOn(
   };
   } finally {
     if (Number.isInteger(controlTabId)) {
-      await chrome.alarms.create(`ac-close-tab-${controlTabId}`, { delayInMinutes: 1 });
+      await scheduleHiddenTabCleanup(controlTabId, 1);
     }
   }
 }
@@ -4874,6 +4873,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       if (isAutomationAllowed()) {
         tryAdoptPageTimer('watchdog').catch(e => /* 不阻塞闹钟流程 */ {});
         recoverStuckTransientHomeTabs().catch(e => /* 不阻塞闹钟流程 */ {});
+        // 标签收敛：清理兜底闹钟被节流推迟时积压的多余精确 home 标签。
+        consolidateACTabs().catch(e => /* 不阻塞闹钟流程 */ {});
       }
     } catch (e) {
       console.error('[AC扩展] 看门狗执行失败:', e);
@@ -5202,8 +5203,8 @@ async function toggleACOnce(action, options = {}) {
   }
 
   console.log('[AC扩展] 没有精确 AC home 页面，创建隐藏标签...');
-  const created = await chrome.tabs.create({ url: AC_PAGE, active: false });
-  return waitUntil(_toggleOnNewTab(created?.id, action, options));
+  const created = await createHiddenHomeTab();
+  return waitUntil(_toggleOnNewTab(created.id, action, options));
 }
 
 async function _toggleOnExistingTab(tab, action, options = {}) {
@@ -5305,6 +5306,57 @@ async function recoverStuckTransientHomeTabs() {
   }
 }
 
+// ----- 原子分子：后台隐藏精确 home 页的唯一创建与回收入口 -----
+// 历史上三处调用点（读回验证页 / 页面定时器写入页 / toggle 隐藏操作页）各自实现同一模式：
+// tabs.create({ active:false, url: AC_PAGE }) + ac-close-tab-* 兜底回收闹钟。
+// 收敛为单一工厂后，生产代码只允许在这里出现一次标签创建，杜绝新的泄漏路径。
+function scheduleHiddenTabCleanup(tabId, delayInMinutes = 1) {
+  if (!Number.isInteger(tabId)) return;
+  chrome.alarms.create(`ac-close-tab-${tabId}`, { delayInMinutes });
+}
+
+function clearHiddenTabCleanupAlarm(tabId) {
+  return chrome.alarms.clear(`ac-close-tab-${tabId}`).catch(() => {});
+}
+
+async function createHiddenHomeTab({ cleanupDelayMinutes = 1 } = {}) {
+  const tab = await chrome.tabs.create({ url: AC_PAGE, active: false });
+  if (!Number.isInteger(tab?.id)) {
+    throw new Error('无法创建后台隐藏 AC home 标签页');
+  }
+  // 创建即挂兜底回收闹钟：SW 在业务流程中被杀时，到点仍会唤醒 SW 关闭标签。
+  scheduleHiddenTabCleanup(tab.id, cleanupDelayMinutes);
+  return tab;
+}
+
+// 用户契约（2026-09-12）：后台最多保留一个精确 home 标签——有 pinned 优先保留 pinned
+// （多个 pinned 取最新），没有 pinned 保留最新创建的一个，其余全部关闭。只处理精确
+// home 标签，绝不触碰其他 UST 页面或登录/CAS 回调页。看门狗每 5 分钟兜底调用，
+// 清理 ac-close-tab-* 兜底闹钟被 Chrome 节流推迟时积压的多余标签。
+async function consolidateACTabs() {
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({ url: 'https://w5.ab.ust.hk/njggt/app/*' });
+  } catch (_) {
+    return null; // tabs.query 失败时静默跳过，不阻塞看门狗主流程。
+  }
+  const homeTabs = tabs.filter(tab => isACHomePageTab(tab) && Number.isInteger(tab?.id));
+  if (homeTabs.length <= 1) return homeTabs[0] ?? null;
+  const pinned = homeTabs.filter(tab => tab.pinned);
+  const pool = pinned.length > 0 ? pinned : homeTabs;
+  const keep = pool.reduce((latest, tab) => (tab.id > latest.id ? tab : latest), pool[0]);
+  for (const tab of homeTabs) {
+    if (tab.id === keep.id) continue;
+    try {
+      await chrome.tabs.remove(tab.id);
+      console.log(`[AC扩展] 标签收敛：关闭多余精确 home 标签 ${tab.id}（保留 ${keep.id}）`);
+    } catch (_) {
+      // 标签可能已被用户或浏览器关闭，静默跳过。
+    }
+  }
+  return keep;
+}
+
 async function attemptACToggleWithRecovery(
   tabId,
   action,
@@ -5392,9 +5444,8 @@ async function _toggleOnNewTab(tabId, action, options = {}) {
     return await _toggleOnExistingTab(tab, action, options);
   } finally {
     // 只关闭扩展自动创建的标签，不能关闭用户原本打开的 HKUST 页面。
-    if (Number.isInteger(tabId)) {
-      chrome.alarms.create(`ac-close-tab-${tabId}`, { delayInMinutes: 1 });
-    }
+    // 兜底回收由工厂在创建时统一登记，这里重挂一次同一分钟闹钟仅为幂等保险。
+    scheduleHiddenTabCleanup(tabId, 1);
   }
 }
 

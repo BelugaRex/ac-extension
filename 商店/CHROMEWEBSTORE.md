@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.19 |
+| 版本 | 0.9.20 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.19 更新说明
+## 0.9.20 更新说明
+
+### 中文
+
+后台现在最多保留一个空调页面：固定的（pinned）空调标签页优先保留，否则保留最新打开的一个，多余的自动关闭——自动控制不再在后台留下一堆没人看的空调页面。
+
+### English
+
+At most one AC tab is kept in the background: a pinned AC tab is kept first, otherwise the newest one, and extra tabs are closed automatically — background automation no longer leaves a pile of AC pages behind your back.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,8 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 When the page power-off timer write fails before the PWM automatic turn-on, the diagnostic panel now shows the concrete failure stage and the page's actual value (previously it only reported "input rejected the time", with no clue why); failures are also recorded in the background diagnostic log to aid investigating writes around midnight.
-
-## Previous release notes
 
 ### 中文
 
@@ -286,12 +294,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.19.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.20.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.19.zip`。
+2. 上传 `releases/ac-ust-v0.9.20.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

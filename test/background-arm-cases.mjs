@@ -10,6 +10,8 @@ export async function runBackgroundArmCases(assertPass) {
     return source.slice(first, last);
   };
   const armSource = section('async function armPowerOffTimerEnsuringOn(', '// ----- 闹钟触发时执行 -----');
+  // arm 内部经统一原子 scheduleHiddenTabCleanup 挂回收闹钟，切片须拼入其真源码。
+  const hiddenTabCleanupSource = section('function scheduleHiddenTabCleanup(tabId', 'function clearHiddenTabCleanupAlarm');
   const fixedTargetAt = Math.ceil((Date.now() + 600000) / 60000) * 60000;
   const makeHarness = ({ supplement = false, failOn = false, throwOn = false, missingId = false } = {}) => {
     const calls = [];
@@ -25,7 +27,8 @@ export async function runBackgroundArmCases(assertPass) {
       return { success: on, error: on ? '' : 'Execution succeeded not observed' };
     };
     const arm = new Function('setPageTimer', 'getCurrentACStatus', 'toggleAC',
-      'verifyPageTimerPersistence', 'sleep', 'chrome', `${armSource}; return armPowerOffTimerEnsuringOn;`
+      'verifyPageTimerPersistence', 'sleep', 'chrome',
+      `${hiddenTabCleanupSource}; ${armSource}; return armPowerOffTimerEnsuringOn;`
     )(
       async (minutes, options) => {
         calls.push(['write', options]);
