@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.18 |
+| 版本 | 0.9.19 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,21 +23,21 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.18 更新说明
+## 0.9.19 更新说明
 
 ### 中文
 
-修复角标与弹窗倒计时不同步：每分钟刷新角标的定时器与 5 分钟自愈定时器若被浏览器回收，此前只有手动打开诊断才会补建，于是角标可能静默停在旧数字。现在两者互相补建，只要任一个还在工作，另一个会在 1~5 分钟内自动恢复。
+修复 PWM 自动开启前写页面关机时间失败时诊断信息不足：诊断面板现在会显示具体失败阶段与页面实际值（此前只显示「输入框未接受时间」，无法定位真实原因）；失败历史同时进入后台诊断日志，便于排查跨午夜时段的写入失败。
 
 ### English
 
-Fixed the toolbar badge drifting out of sync with the popup countdown: if the per-minute badge timer or the 5-minute self-healing timer was dropped by the browser, only opening the diagnostic manually would recreate it, so the badge could silently freeze on a stale number. The two timers now recreate each other, so as long as either survives the other recovers within 1-5 minutes.
+When the page power-off timer write fails before the PWM automatic turn-on, the diagnostic panel now shows the concrete failure stage and the page's actual value (previously it only reported "input rejected the time", with no clue why); failures are also recorded in the background diagnostic log to aid investigating writes around midnight.
 
 ## Previous release notes
 
 ### 中文
 
-热夜连转改为「提前改写」：连轴转时把关机时间设成「下一个判断时刻 + 5 分钟」（00:00 判定连转 → 关机时间 00:35），下一轮在半点判断新周期时还有 7 分钟余量直接覆写，不再出现「关机时间与判断时刻同一瞬间到期、改写来不及」而导致的整点停机再补开。语义时长仍是 30 分钟，多出的 5 分钟只属于关机时间这道安全网。
+修复角标与弹窗倒计时不同步：每分钟刷新角标的定时器与 5 分钟自愈定时器若被浏览器回收，此前只有手动打开诊断才会补建，于是角标可能静默停在旧数字。现在两者互相补建，只要任一个还在工作，另一个会在 1~5 分钟内自动恢复。
 
 ### English
 
@@ -286,12 +286,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.18.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.19.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.18.zip`。
+2. 上传 `releases/ac-ust-v0.9.19.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

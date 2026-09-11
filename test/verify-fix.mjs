@@ -3258,6 +3258,39 @@ async function runTests() {
       && !pwmBody.includes('开机已成功，但页面关机定时器未确认'),
     '10F: timer prearm 失败文案明确发生在自动开启前，不误报 AC 已成功开启');
 
+  // 10G: PWM 预布防写失败必须与 Smart 分支同规格透传证据（stage/expected/observed）。
+  // 现场（2026-09-11 23:59）「输入框未接受时间 00:09」因 PWM 分支丢弃
+  // pageTimerFailureStage/pageTimerObservedValue 而无法区分「输入被打回」与「提交后回滚」。
+  const pwmArmObservationIdx10g = pwmBody.indexOf(
+    'observations.pageTimerVerified = armResult?.success === true;'
+  );
+  const pwmWriteFailStart10g = pwmBody.indexOf(
+    "} else if (armResult?.failureStage === 'write') {",
+    pwmArmObservationIdx10g
+  );
+  const pwmWriteFailEnd10g = pwmBody.indexOf('} else {', pwmWriteFailStart10g);
+  const pwmWriteFailBody10g = pwmWriteFailStart10g >= 0 && pwmWriteFailEnd10g > pwmWriteFailStart10g
+    ? pwmBody.slice(pwmWriteFailStart10g, pwmWriteFailEnd10g)
+    : '';
+  assertPass(
+    pwmWriteFailBody10g.includes('formatPageTimerFailureEvidence')
+      && pwmWriteFailBody10g.includes('armResult.pageTimerFailureStage')
+      && pwmWriteFailBody10g.includes('armResult.pageTimerExpectedValue')
+      && pwmWriteFailBody10g.includes('armResult.pageTimerObservedValue')
+      && pwmWriteFailBody10g.includes('armResult.pageTimerObservedTitle')
+      && pwmWriteFailBody10g.includes('armResult.pageTimerVisibleDropdownCount'),
+    '10G: PWM 预布防写失败与 Smart 同规格透传失败证据（stage/expected/observed）');
+
+  // 10H: 预布防失败要进后台诊断日志（popup 的 pageTimerError 成功即清，
+  // 事后无法回溯过夜失败史），但按失败阶段去重：同阶段连续 1 分钟重试静默，
+  // 阶段变化才记一条，避免重试风暴刷爆 50 条环形缓冲；布防成功后复位。
+  assertPass(
+    pwmWriteFailBody10g.includes("appendDiagnosticLog('warn', 'pwm-prearm-failed'")
+      && pwmWriteFailBody10g.includes('if (stage !== lastPwmPrearmLoggedStage)')
+      && pwmWriteFailBody10g.includes('lastPwmPrearmLoggedStage = stage;')
+      && pwmBody.includes('lastPwmPrearmLoggedStage = \'\';'),
+    '10H: 预布防失败写 pwm-prearm-failed 诊断日志并按阶段去重、成功后复位');
+
   // ===== 用例 11: v0.5.13 新鲜页面定时器确认与旁路保护 =====
   // DOM 实测：已设置时 .ant-picker input 的 value/title 均为 HH:MM，关机后均为空。
   // 不能把当前 React 页面刚写入的 value 当作服务器持久化成功；必须从全新页面再读一次。
@@ -7502,6 +7535,9 @@ return { reapplySmartSensitivityNow };`
     'console',
     `const automationRevision = 41;
     let controlAuditOnOutcomeRecorded = false;
+    let lastPwmPrearmLoggedStage = '';
+    const formatPageTimerFailureEvidence = failure => String(failure?.error || '');
+    const appendDiagnosticLog = () => {};
     function planSmartAutomaticOn() { return null; }
     ${armHelperSource17}
     return { resolvePageTimerArmHold };`

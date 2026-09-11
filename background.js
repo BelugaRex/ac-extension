@@ -673,6 +673,7 @@ let smartRuntimeRevision = 0;
 let timerBasedShutdownRevision = 0;
 let scheduleLoadBlockedRevision = null;
 let lastPwmStepAt = 0;  // A4: 看门狗 cooldown 追踪
+let lastPwmPrearmLoggedStage = '';  // 预布防失败日志去重：阶段变化才记，成功后复位
 let lastSmartStepAt = 0;
 let acToggleInFlight = null;
 let acToggleInFlightAction = null;
@@ -3590,11 +3591,33 @@ async function runPwmStep() {
     } else if (armResult?.success) {
       observations.pageTimerError = '';
       schedule.pageTimerError = '';
+      lastPwmPrearmLoggedStage = '';
       await recordControlAuditTimerPrearm(
         'ok',
         Number(armResult?.targetAt) || 0,
         'prearm-persisted'
       );
+    } else if (armResult?.failureStage === 'write') {
+      // 与 Smart 分支同规格透传失败证据（stage/expected/observed/dropdowns）。
+      // 现场（2026-09-11 23:59）「输入框未接受时间 00:09」因 PWM 分支丢弃
+      // pageTimerFailureStage/pageTimerObservedValue，无法区分「输入被打回」
+      // 与「提交后回滚」。popup 的 pageTimerError 成功即清，所以同时写一份进
+      // 后台诊断日志留证；同阶段连续 1 分钟重试静默，阶段变化才记一条，
+      // 避免重试风暴刷爆 50 条环形缓冲。
+      const evidence = formatPageTimerFailureEvidence({
+        error: armResult.error,
+        failureStage: armResult.pageTimerFailureStage,
+        expectedValue: armResult.pageTimerExpectedValue,
+        observedValue: armResult.pageTimerObservedValue,
+        observedTitle: armResult.pageTimerObservedTitle,
+        visibleDropdownCount: armResult.pageTimerVisibleDropdownCount
+      });
+      const stage = String(armResult.pageTimerFailureStage || '');
+      if (stage !== lastPwmPrearmLoggedStage) {
+        lastPwmPrearmLoggedStage = stage;
+        void appendDiagnosticLog('warn', 'pwm-prearm-failed', evidence);
+      }
+      observations.pageTimerError = evidence;
     } else {
       observations.pageTimerError = armResult.error || '';
     }
