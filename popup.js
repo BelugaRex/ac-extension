@@ -1351,12 +1351,18 @@ function appendRecentDiagnosticLogLines(lines, entries, nowMs = Date.now()) {
   }
 
   lines.push(t('diagnoseRecentErrors', selection.total, selection.entries.length));
+  lines.push(t('diagnoseRecentEventsHint'));
   selection.entries.forEach((entry) => {
     const time = new Date(entry.timestamp).toLocaleString();
     const level = entry.level === 'warn' ? 'WARN' : 'ERROR';
     const source = String(entry.source || 'unknown').slice(0, 80);
     const message = String(entry.message || '').slice(0, 300);
-    lines.push(`⚠️ ${time} [${level}/${source}] ${message}`);
+    // 自愈成功（如 heartbeat-alarm-repaired）是正常运维取证，不是故障：
+    // 用 🔧 与「自动修复」标签区分，避免用户把整段当 bug 报回来（作者现场反馈 0.9.22）。
+    const isSelfRepair = entry.source === 'heartbeat-alarm-repaired';
+    const marker = isSelfRepair ? '🔧' : level === 'ERROR' ? '❌' : '⚠️';
+    const levelLabel = isSelfRepair ? t('diagnoseEventSelfRepair') : level;
+    lines.push(`${marker} ${time} [${levelLabel}/${source}] ${message}`);
   });
 }
 

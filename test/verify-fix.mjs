@@ -6349,23 +6349,40 @@ return { reapplySmartSensitivityNow };`
         && selection15F.entries.map(entry => entry.source).join(',')
           === 'equal-new,equal-old,source-19,source-18,source-17',
       '15F-1: 当前构建边界含等号、拒绝未来/非法时间戳，并按时间与后写顺序取最新五条');
-    assertPass(recentLines.length === 6
+    assertPass(recentLines.length === 7
         && recentLines[0] === 'RECENT ERRORS 8/5'
-        && recentLines[1].includes('equal-new')
-        && recentLines[2].includes('equal-old')
-        && recentLines[5].includes('source-17')
+        && recentLines[1] === 'diagnoseRecentEventsHint'
+        && recentLines[2].includes('equal-new')
+        && recentLines[3].includes('equal-old')
+        && recentLines[6].includes('source-17')
         && emptyRecentLines[0] === '✅ NO RECENT ERRORS'
         && popupSource.includes("chrome.storage.local.get('ac_diagnostic_log')"),
-      '15F-2: popup 仅渲染当前构建最新五条（新→旧），无合格记录显示空状态');
+      '15F-2: popup 仅渲染当前构建最新五条（新→旧，含图例行），无合格记录显示空状态');
+
+    const selfRepairLines = [];
+    recentLogHarness.appendRecentDiagnosticLogLines(selfRepairLines, [
+      { timestamp: 18_000, level: 'warn', source: 'heartbeat-alarm-repaired', message: 'watchdog' }
+    ], now15F);
+    assertPass(selfRepairLines.length === 3
+        && selfRepairLines[2].includes('🔧')
+        && selfRepairLines[2].includes('diagnoseEventSelfRepair/heartbeat-alarm-repaired')
+        && !selfRepairLines[2].includes('⚠️'),
+      '15F-3: 自愈成功事件以🔧与自动修复标签呈现，不与真实故障混淆');
   }
 
   const diagnosticLocaleKeys = [
     'diagnoseRecentErrors',
     'diagnoseRecentErrorsEmpty',
-    'diagnoseRecentErrorsReadFailed'
+    'diagnoseRecentErrorsReadFailed',
+    'diagnoseRecentEventsHint',
+    'diagnoseEventSelfRepair'
   ];
   assertPass(diagnosticLocaleKeys.every(key => zhCN[key]?.message && en[key]?.message),
     '15G: 持久诊断日志的摘要、空状态与读取失败文案均有中英文');
+
+  assertPass(popupSource.includes("entry.source === 'heartbeat-alarm-repaired'")
+      && popupSource.includes("t('diagnoseEventSelfRepair')"),
+    '15G-1: 自愈成功与真实故障在事件渲染层分流（🔧/⚠/️）');
 
   // 15H: 诊断日志按扩展版本自动重置——版本变化清空旧日志，同版本保留。
   const reconcileStart = backgroundSource.indexOf("const DIAGNOSTIC_LOG_VERSION_KEY = 'ac_diagnostic_log_version';");
