@@ -879,8 +879,6 @@ async function runTests() {
   const snapshotLocaleKeys = [
     'snapshotHeader',
     'snapshotAcState',
-    'snapshotAutomation',
-    'snapshotMode',
     'snapshotPwmDetail',
     'snapshotSmartDetail',
     'snapshotActiveHours',
@@ -889,12 +887,15 @@ async function runTests() {
   ];
   assertPass(popupProjectionSource.includes('function buildPopupSnapshotLines()')
       && popupProjectionSource.includes('[...buildPopupSnapshotLines(), ...lastDiagLines].join(NL)')
+      && popupProjectionSource.includes("t('snapshotHeader', `AC-UST ")
+      && !popupProjectionSource.includes("t('snapshotAutomation')")
+      && !popupProjectionSource.includes("t('snapshotMode')")
       && popupProjectionSource.includes('valueOf(activeHoursStart')
       && popupProjectionSource.includes('valueOf(activeHoursEnd')
       && !popupProjectionSource.includes('textOf(activeHoursStart')
       && popupProjectionSource.includes("t('smartModeTeq'), textOf(smartTeq)")
       && snapshotLocaleKeys.every(key => zhCN[key]?.message && en[key]?.message),
-    '5d-2: 复制病历先拼弹窗快照再拼检查结果，时段读 input value、智能读数带标签，快照文案中英文齐备');
+    '5d-2: 复制病历先拼弹窗快照再拼检查结果，不重复检查结果已有行，快照文案中英文齐备');
   const checkAndRepairDisplayKeys = [
     'diagnoseResultLabel',
     'btnDiagnose',

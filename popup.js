@@ -1033,10 +1033,10 @@ async function sendDiagnosticRuntimeMessage(message) {
   }
 }
 
-// 弹窗快照：复制病历前，把用户当下看到的整份弹窗状态序列化成纯文本行——
-// 版本/构建、AC 状态与倒计时、自动控制与两种模式面板、限时运行、余额预计、顶部警示。
-// 取值全部读已渲染的 DOM 与开关状态（所见即所得），不重新请求后台，
-// 保证「复制到的」与「屏幕上的」是同一份事实；静态提示文案不带诊断信息，不收录。
+// 弹窗快照：复制病历前，把用户当下看到的弹窗状态序列化成纯文本行——
+// 版本（并入标题）、AC 状态与倒计时、当前模式的面板明细、限时运行时段值、余额预计、顶部警示。
+// 取值全部读已渲染的 DOM 与开关状态（所见即所得），不重新请求后台；
+// 与检查结果逐字重复的总开关/模式行不重复收录（作者 0.9.22 现场反馈「有点啰嗦」）。
 function buildPopupSnapshotLines() {
   const lines = [];
   const textOf = (el, fallback = '') => (el?.textContent || '').trim() || fallback;
@@ -1044,8 +1044,7 @@ function buildPopupSnapshotLines() {
   const valueOf = (el, fallback = '') => (el?.value || '').trim() || fallback;
   const visible = (el) => !!el && el.style.display !== 'none' && !el.hidden;
 
-  lines.push(t('snapshotHeader'));
-  lines.push(`AC-UST ${textOf(versionInfo, '—')}`);
+  lines.push(t('snapshotHeader', `AC-UST ${textOf(versionInfo, '—')}`));
 
   const stateParts = [textOf(acStateText, '—')];
   if (visible(countdownDisplay)) {
@@ -1055,13 +1054,11 @@ function buildPopupSnapshotLines() {
   }
   lines.push(t('snapshotAcState', stateParts.join(' · ')));
 
-  const automationOn = automationToggle?.checked === true;
-  lines.push(t('snapshotAutomation', t(automationOn ? 'timerEnabled' : 'timerDisabled')));
-  if (automationOn) {
+  // 总开关与模式在检查结果（schedule.enabled / mode）各有一行，快照不重复；
+  // 只补检查结果没有的面板明细（循环定时分钟数 / 智能读数 / 时段值）。
+  if (automationToggle?.checked === true) {
     const timerSelected = timerToggle?.getAttribute('aria-pressed') === 'true';
     const smartSelected = smartModeToggle?.getAttribute('aria-pressed') === 'true';
-    lines.push(t('snapshotMode',
-      timerSelected ? t('pwmSettings') : smartSelected ? t('smartModeLabel') : '—'));
     if (timerSelected) {
       lines.push(t('snapshotPwmDetail', textOf(onMinutesInput, '?'), textOf(offMinutesInput, '?')));
     }
