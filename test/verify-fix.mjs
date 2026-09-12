@@ -2410,6 +2410,9 @@ async function runTests() {
     assertPass(backgroundSource.includes("'smart-runthrough-extend-skipped'")
         && backgroundSource.includes('appendDiagnosticLog(\'warn\', \'smart-runthrough-extend-skipped\''),
       'budget: 延展未成立必须留下诊断记录，不得静默 fall-through（否则诊断全绿而空调在停机）');
+    assertPass(backgroundSource.includes("'smart-runthrough-extend-arm-failed'")
+        && backgroundSource.includes('let extendSkipReason'),
+      'budget: 延展覆写失败的证据独立入档（pageTimerError 会被 reopen 的 clearPageTimerProofState 清掉），skipped 文案携带真实分支原因');
   }
   const verificationStartForReload = backgroundSource.indexOf('async function verifyPageTimerPersistence(');
   const verificationEndForReload = backgroundSource.indexOf('\n// 关机定时器设置失败时', verificationStartForReload);

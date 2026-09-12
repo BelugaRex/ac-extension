@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.21
+
+- 连转延展失败证据可观测：`smart-runthrough-extend-skipped` 此前只报保险丝余量，现场出现「余量 120s ≥ 15s 却放弃延展」的自相矛盾记录（2026-09-12：10:53 评估放弃 → 10:55 停机 → 11:00 补开，真因是覆写写入失败但 `pageTimerError` 被补开路径的 `clearPageTimerProofState` 清空，表现为诊断全绿）。现在延展分支按互斥出口记录真实原因（实装非连转 / 闹钟即边界 / 保险丝余量不足 / 覆写未确认），覆写失败的 stage 与错误文本独立入档新诊断码 `smart-runthrough-extend-arm-failed`，不再依赖会被清空的 schedule 字段。
+
 ## 0.9.20
 
 - 智能模式「预计可用至」接线：占空比不再取自每半点被天气决策重写的 `onMinutes/offMinutes`（把单轮建议当稳态外推，真实语料 1h/2h/4h 尾部误差 43%/69%/98%），改由稳态等效开启分钟标量 `smartEquivalentOn` 驱动——决策可用时以建议值播种，实际布防时长到手后按 `τ ← τ + a·(实装 on − τ)` 递推（O(1) 状态，随瘦化 schedule 搭车进 sync，跨设备按更新时刻 newer-wins 采纳）；popup 与 PWM 共用同一余额估算公式，估计状态缺失时自然隐藏，不显示「数据积累中」类标识。

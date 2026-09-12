@@ -3442,6 +3442,16 @@ async function runSmartStep(alarmContext = {}) {
         // 保险丝改写最坏耗时 = content 写入预算（前台 39s / 隐藏页节流 ~62s）+ SW 冷启动；
         // 延展窗口必须覆盖整个写入超时，否则旧保险丝可能在改写中途引爆。
         const canExtendFuse = fuseTargetAt - now >= PAGE_TIMER_EXTEND_MIN_SLACK_MS;
+        // skipped 真实原因：延展有多个互斥出口（实装非连转 / 闹钟即边界 / 覆写未确认），
+        // WARN 只报余量会让「余量达标却放弃」看起来自相矛盾（2026-09-12 现场：余量
+        // 120s ≥ 15s 仍 skipped，真因是覆写写入失败且证据被 reopen 清空）。
+        let extendSkipReason = !runThroughCycle
+          ? `实装非连转 on=${Number(schedule.onMinutes)}/off=${Number(schedule.offMinutes)}`
+          : arrivedBoundaryAt
+            ? '闹钟即半点边界'
+            : canExtendFuse
+              ? ''
+              : '保险丝余量不足';
         if (runThroughCycle && canExtendFuse && !arrivedBoundaryAt) {
           const nextBoundaryAt = plan.nextTriggerAt;
           if (nextDecision?.runThrough === true) {
@@ -3487,6 +3497,12 @@ async function runSmartStep(alarmContext = {}) {
               return;
             }
             // 保险丝改写失败：原保险丝照常引爆（服务器关机），交给下方「尽快补开」。
+            // 失败原因立即独立入档：下方 reopen 的 clearPageTimerProofState 会清掉
+            // schedule.pageTimerError，这条日志是现场唯一的写入失败证据。
+            extendSkipReason = '保险丝覆写未确认';
+            void appendDiagnosticLog('warn', 'smart-runthrough-extend-arm-failed',
+              `覆写未确认 stage=${armResult?.failureStage || 'unknown'}：`
+              + `${armResult?.error || '未知错误'}`);
           } else if (
             nextDecision?.valid === true
             && Number(nextDecision.onMinutes) > 0
@@ -3525,7 +3541,8 @@ async function runSmartStep(alarmContext = {}) {
           // 旧代码是静默 fall-through：不写 pageTimerError、不写诊断，于是现场表现为
           // 「诊断全绿，但空调每 30 分钟停机一次再补开」，无法从证据定位。
           void appendDiagnosticLog('warn', 'smart-runthrough-extend-skipped',
-            `连转未延续：保险丝余量 ${Math.round((fuseTargetAt - now) / 1000)}s`
+            `连转未延续（${extendSkipReason || '未知原因'}）`
+            + `：保险丝余量 ${Math.round((fuseTargetAt - now) / 1000)}s`
             + `（需 ≥${Math.round(PAGE_TIMER_EXTEND_MIN_SLACK_MS / 1000)}s）`
             + `，将停机 ${Math.round(SMART_MIN_OFF_MS / 60000)}min 后补开`);
           const plannedOnAt = Math.max(
