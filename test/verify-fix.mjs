@@ -6366,23 +6366,25 @@ return { reapplySmartSensitivityNow };`
     ], now15F);
     assertPass(selfRepairLines.length === 3
         && selfRepairLines[2].includes('🔧')
-        && selfRepairLines[2].includes('diagnoseEventSelfRepair/heartbeat-alarm-repaired')
+        && selfRepairLines[2].includes('[heartbeat-alarm-repaired]')
+        && !selfRepairLines[2].includes('/heartbeat-alarm-repaired]')
+        && !selfRepairLines[2].includes('WARN')
         && !selfRepairLines[2].includes('⚠️'),
-      '15F-3: 自愈成功事件以🔧与自动修复标签呈现，不与真实故障混淆');
+      '15F-3: 自愈成功事件以🔧呈现且行内不带级别词，不与真实故障混淆');
   }
 
   const diagnosticLocaleKeys = [
     'diagnoseRecentErrors',
     'diagnoseRecentErrorsEmpty',
     'diagnoseRecentErrorsReadFailed',
-    'diagnoseRecentEventsHint',
-    'diagnoseEventSelfRepair'
+    'diagnoseRecentEventsHint'
   ];
   assertPass(diagnosticLocaleKeys.every(key => zhCN[key]?.message && en[key]?.message),
     '15G: 持久诊断日志的摘要、空状态与读取失败文案均有中英文');
 
   assertPass(popupSource.includes("entry.source === 'heartbeat-alarm-repaired'")
-      && popupSource.includes("t('diagnoseEventSelfRepair')"),
+      && popupSource.includes('const isSelfRepair')
+      && !popupSource.includes("t('diagnoseEventSelfRepair')"),
     '15G-1: 自愈成功与真实故障在事件渲染层分流（🔧/⚠/️）');
 
   // 15H: 诊断日志按扩展版本自动重置——版本变化清空旧日志，同版本保留。

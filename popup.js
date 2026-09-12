@@ -1354,12 +1354,12 @@ function appendRecentDiagnosticLogLines(lines, entries, nowMs = Date.now()) {
     const level = entry.level === 'warn' ? 'WARN' : 'ERROR';
     const source = String(entry.source || 'unknown').slice(0, 80);
     const message = String(entry.message || '').slice(0, 300);
-    // 自愈成功（如 heartbeat-alarm-repaired）是正常运维取证，不是故障：
-    // 用 🔧 与「自动修复」标签区分，避免用户把整段当 bug 报回来（作者现场反馈 0.9.22）。
+    // 自愈成功（如 heartbeat-alarm-repaired）是正常运维取证，不是故障：🔧 的含义由图例行解释，
+    // 行内不再重复「自动修复」级别词——🔧+级别词双标注被作者指为冗余（0.9.22 现场反馈）。
     const isSelfRepair = entry.source === 'heartbeat-alarm-repaired';
     const marker = isSelfRepair ? '🔧' : level === 'ERROR' ? '❌' : '⚠️';
-    const levelLabel = isSelfRepair ? t('diagnoseEventSelfRepair') : level;
-    lines.push(`${marker} ${time} [${levelLabel}/${source}] ${message}`);
+    const tag = isSelfRepair ? `[${source}]` : `[${level}/${source}]`;
+    lines.push(`${marker} ${time} ${tag} ${message}`);
   });
 }
 

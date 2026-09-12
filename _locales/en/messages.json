@@ -156,7 +156,6 @@
   "diagnoseOffPageTimerRetryMismatch": { "message": "Independent OFF page-timer retry mismatch (storage=$1, alarm=$2, target shutdown duration $3 min)" },
   "diagnoseRecentErrors": { "message": "ℹ️ Background events since this build: $1 total, showing newest $2" },
   "diagnoseRecentEventsHint": { "message": "Legend: 🔧 auto-repaired · ⚠️ needs attention · ❌ fault" },
-  "diagnoseEventSelfRepair": { "message": "AUTO-FIX" },
   "diagnoseRecentErrorsEmpty": { "message": "No background errors since this build" },
   "diagnoseRecentErrorsReadFailed": { "message": "Failed to read background errors for this build: " },
   "diagnoseControlAuditEmpty": { "message": "No automatic-ON lifecycle audit for this build" },
