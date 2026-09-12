@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.21 |
+| 版本 | 0.9.22 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.21 更新说明
+## 0.9.22 更新说明
+
+### 中文
+
+「复制病历」现在包含完整弹窗快照：版本与构建、AC 状态与倒计时、自动控制与模式面板、限时运行、余额预计与警示条（取自复制瞬间的所见状态），随后仍是完整的医生检查结果；一次粘贴即可同时提供「所见」与「检查」两份证据。
+
+### English
+
+"Copy medical record" now includes a full popup snapshot — version and build, AC state and countdown, automation and mode panels, operating-hours limit, balance estimate, and banner (captured at copy time) — followed by the complete doctor's checkup results, so a single paste provides both what the user saw and what the doctor found.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,8 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 At most one AC tab is kept in the background: a pinned AC tab is kept first, otherwise the newest one, and extra tabs are closed automatically — background automation no longer leaves a pile of AC pages behind your back. Occasional off-then-on cycling during continuous running now records the concrete cause in diagnostics for easier troubleshooting.
-
-## Previous release notes
 
 ### 中文
 
@@ -294,12 +302,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.21.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.22.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.21.zip`。
+2. 上传 `releases/ac-ust-v0.9.22.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

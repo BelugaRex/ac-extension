@@ -1033,7 +1033,62 @@ async function sendDiagnosticRuntimeMessage(message) {
   }
 }
 
+// 弹窗快照：复制病历前，把用户当下看到的整份弹窗状态序列化成纯文本行——
+// 版本/构建、AC 状态与倒计时、自动控制与两种模式面板、限时运行、余额预计、顶部警示。
+// 取值全部读已渲染的 DOM 与开关状态（所见即所得），不重新请求后台，
+// 保证「复制到的」与「屏幕上的」是同一份事实；静态提示文案不带诊断信息，不收录。
+function buildPopupSnapshotLines() {
+  const lines = [];
+  const textOf = (el, fallback = '') => (el?.textContent || '').trim() || fallback;
+  const visible = (el) => !!el && el.style.display !== 'none' && !el.hidden;
+
+  lines.push(t('snapshotHeader'));
+  lines.push(`AC-UST ${textOf(versionInfo, '—')}`);
+
+  const stateParts = [textOf(acStateText, '—')];
+  if (visible(countdownDisplay)) {
+    stateParts.push(`${textOf(countdownNumber)}${textOf(countdownText)}`);
+  } else if (visible(idleDisplay) && textOf(idleDisplay)) {
+    stateParts.push(textOf(idleDisplay));
+  }
+  lines.push(t('snapshotAcState', stateParts.join(' · ')));
+
+  const automationOn = automationToggle?.checked === true;
+  lines.push(t('snapshotAutomation', t(automationOn ? 'timerEnabled' : 'timerDisabled')));
+  if (automationOn) {
+    const timerSelected = timerToggle?.getAttribute('aria-pressed') === 'true';
+    const smartSelected = smartModeToggle?.getAttribute('aria-pressed') === 'true';
+    lines.push(t('snapshotMode',
+      timerSelected ? t('pwmSettings') : smartSelected ? t('smartModeLabel') : '—'));
+    if (timerSelected) {
+      lines.push(t('snapshotPwmDetail', textOf(onMinutesInput, '?'), textOf(offMinutesInput, '?')));
+    }
+    if (smartSelected) {
+      const readouts = [smartSuggested, smartTeq, smartUpdated]
+        .map((el) => textOf(el))
+        .filter((text) => text && text !== '--');
+      lines.push(t('snapshotSmartDetail', textOf(smartSensitivityValue, '?'), readouts.join(' · ')));
+    }
+    lines.push(t(
+      'snapshotActiveHours',
+      t(activeHoursToggle?.checked === true ? 'timerEnabled' : 'timerDisabled'),
+      textOf(activeHoursStart, '?'),
+      textOf(activeHoursEnd, '?')
+    ));
+  }
+  if (visible(balanceEstimate) && textOf(balanceEstimate)) {
+    lines.push(t('snapshotBalance', textOf(balanceEstimate)));
+  }
+  const warningText = visible(safetynetWarning) ? textOf(safetynetWarning) : '';
+  if (warningText) {
+    lines.push(t('snapshotWarning', warningText));
+  }
+  return lines;
+}
+
 // 复制诊断结果到剪贴板：Markdown 代码块格式，方便用户一键粘贴进 GitHub issue。
+// v0.9.22 起先拼弹窗快照（用户所见状态），再拼医生检查结果——一次复制即是完整病历，
+// 用户不必再手动截取弹窗文字。
 // 兼容回退 execCommand，万一 clipboard API 在某些环境不可用（MV3 popup 在 secure context 通常正常）。
 if (btnCopyDiag) {
   btnCopyDiag.addEventListener('click', async () => {
@@ -1042,7 +1097,7 @@ if (btnCopyDiag) {
       return;
     }
     const NL = String.fromCharCode(10);
-    const text = '```' + NL + lastDiagLines.join(NL) + NL + '```';
+    const text = '```' + NL + [...buildPopupSnapshotLines(), ...lastDiagLines].join(NL) + NL + '```';
     let ok;
     try {
       await navigator.clipboard.writeText(text);

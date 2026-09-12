@@ -846,7 +846,7 @@ async function runTests() {
       result: '医生检查结果',
       button: '召唤医生',
       copy: '复制病历',
-      copied: '医生检查结果已复制到剪贴板',
+      copied: '弹窗快照与检查结果已复制到剪贴板',
       empty: '请先召唤医生',
       progress: '医生正在检查并尝试修复…',
       complete: '医生已完成检查'
@@ -855,7 +855,7 @@ async function runTests() {
       result: "Doctor's checkup results",
       button: 'Call the doctor',
       copy: 'Copy medical record',
-      copied: "Doctor's checkup results copied to clipboard",
+      copied: 'Popup snapshot and checkup results copied to clipboard',
       empty: 'Call the doctor first',
       progress: 'The doctor is checking and attempting repairs…',
       complete: 'The doctor has finished checking'
@@ -876,6 +876,21 @@ async function runTests() {
       && en.diagnoseInProgress?.message === callTheDoctorMessages.en.progress
       && en.diagnoseComplete?.message === callTheDoctorMessages.en.complete,
     '5d-1: 召唤医生入口、进度、结果和复制反馈使用准确的中英文用户文案');
+  const snapshotLocaleKeys = [
+    'snapshotHeader',
+    'snapshotAcState',
+    'snapshotAutomation',
+    'snapshotMode',
+    'snapshotPwmDetail',
+    'snapshotSmartDetail',
+    'snapshotActiveHours',
+    'snapshotBalance',
+    'snapshotWarning'
+  ];
+  assertPass(popupProjectionSource.includes('function buildPopupSnapshotLines()')
+      && popupProjectionSource.includes('[...buildPopupSnapshotLines(), ...lastDiagLines].join(NL)')
+      && snapshotLocaleKeys.every(key => zhCN[key]?.message && en[key]?.message),
+    '5d-2: 复制病历先拼弹窗快照再拼检查结果，快照文案中英文齐备');
   const checkAndRepairDisplayKeys = [
     'diagnoseResultLabel',
     'btnDiagnose',
