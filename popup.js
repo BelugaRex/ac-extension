@@ -1040,6 +1040,8 @@ async function sendDiagnosticRuntimeMessage(message) {
 function buildPopupSnapshotLines() {
   const lines = [];
   const textOf = (el, fallback = '') => (el?.textContent || '').trim() || fallback;
+  // 开始/结束时段是 <input>，没有 textContent，必须读 .value（现场 0.9.22 首贴曾回退成 "?–?"）。
+  const valueOf = (el, fallback = '') => (el?.value || '').trim() || fallback;
   const visible = (el) => !!el && el.style.display !== 'none' && !el.hidden;
 
   lines.push(t('snapshotHeader'));
@@ -1064,16 +1066,23 @@ function buildPopupSnapshotLines() {
       lines.push(t('snapshotPwmDetail', textOf(onMinutesInput, '?'), textOf(offMinutesInput, '?')));
     }
     if (smartSelected) {
-      const readouts = [smartSuggested, smartTeq, smartUpdated]
-        .map((el) => textOf(el))
-        .filter((text) => text && text !== '--');
-      lines.push(t('snapshotSmartDetail', textOf(smartSensitivityValue, '?'), readouts.join(' · ')));
+      // 读数带标签（与屏显同源 i18n），避免粘贴出去后 "30/30 · 33.2 °C · 23:55" 不自描述。
+      const readouts = [
+        [t('smartModeSuggested'), textOf(smartSuggested)],
+        [t('smartModeTeq'), textOf(smartTeq)],
+        [t('smartModeUpdated'), textOf(smartUpdated)]
+      ]
+        .filter(([, value]) => value && value !== '--')
+        .map(([label, value]) => `${label}${value}`);
+      lines.push(t('snapshotSmartDetail',
+        textOf(smartSensitivityValue, '?'),
+        readouts.join(' · ') || '—'));
     }
     lines.push(t(
       'snapshotActiveHours',
       t(activeHoursToggle?.checked === true ? 'timerEnabled' : 'timerDisabled'),
-      textOf(activeHoursStart, '?'),
-      textOf(activeHoursEnd, '?')
+      valueOf(activeHoursStart, '?'),
+      valueOf(activeHoursEnd, '?')
     ));
   }
   if (visible(balanceEstimate) && textOf(balanceEstimate)) {
