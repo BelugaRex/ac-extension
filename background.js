@@ -3994,7 +3994,9 @@ async function verifyPageTimerPersistence(
       // 兜底回收闹钟已由工厂统一登记（1 分钟）：SW 在 sleep 窗口被杀导致
       // finally 不执行时，闹钟到点仍会关闭隐藏标签，避免泄漏。
 
-      const pageReady = await waitForTabReady(verifierTabId, 30000);
+      // 45s 与刷新恢复路径同口径：验证页要完整走 CAS 跳转 + 慢服务器加载，30s 在
+      // 高峰窗口不够（2026-09-13/14 现场：连转覆写 verify 阶段反复「等待就绪超时」）。
+      const pageReady = await waitForTabReady(verifierTabId, 45000);
       if (!pageReady) throw new Error('页面定时器验证页等待就绪超时');
       if (!verificationIsCurrent()) return staleVerificationResult();
       const verifierTarget = await getExactACHomeTab(verifierTabId);
@@ -4425,7 +4427,9 @@ async function setPageTimer(
     if (!pageTimerWriteIsCurrent()) return staleWriteResult();
     if (!operationDeadlineIsCurrent(operationNotAfterAt)) return deadlineExpiredResult(fixedTargetAt);
 
-    const ready = await waitForTabReady(tabId, 30000, isACHomePageTab);
+    // 45s：连转覆写的补写同样落在慢服务器窗口，30s 会让 verify 阶段反复超时、
+    // 白白触发「停机 5min 再补开」（2026-09-13/14 现场三例）。
+    const ready = await waitForTabReady(tabId, 45000, isACHomePageTab);
     if (!ready) {
       return {
         success: false,
