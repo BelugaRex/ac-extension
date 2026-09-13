@@ -116,6 +116,29 @@ export async function runBackgroundArmCases(assertPass) {
     'background arm: owned status reads only its valid page, never a stale user page');
   }
 
+  // ===== 连转判定谓词（runSmartStep 内联）类型卫生 =====
+  // 切片自 background.js 真源码：onMinutes 必须与 offMinutes 同构 Number 化，否则
+  // 旧版落盘的字符串 "30" 会被严格相等误判为「实装非连转」，连转延展白白走
+  // 「停机 5min 再补开」（2026-09-13 08:22 现场）。
+  const runThroughPredicateSource = section(
+    'const runThroughCycle = Number(schedule.onMinutes)',
+    'const fuseTargetAt'
+  );
+  const runThroughCycleOf = new Function(
+    'schedule',
+    'SMART_MODE',
+    `${runThroughPredicateSource}; return runThroughCycle;`
+  );
+  const fakeSmartConstants = { CYCLE_MINUTES: 30 };
+  assertPass(
+    runThroughCycleOf({ onMinutes: '30', offMinutes: 0 }, fakeSmartConstants) === true
+      && runThroughCycleOf({ onMinutes: 30, offMinutes: 0 }, fakeSmartConstants) === true
+      && runThroughCycleOf({ onMinutes: 30, offMinutes: '0' }, fakeSmartConstants) === true
+      && runThroughCycleOf({ onMinutes: 23, offMinutes: 7 }, fakeSmartConstants) === false
+      && runThroughCycleOf({ onMinutes: 30, offMinutes: 30 }, fakeSmartConstants) === false,
+    'background arm: run-through classifier coerces legacy string durations, rejects non-run-through pairs'
+  );
+
   // ===== 稳态等效 on 分钟（smartEquivalentOn）播种/观测胶水 =====
   // 切片来自 background.js 真源码；纯递推与状态契约用真模块，钉死集成口径：
   // 种子 samples=0、首个实装值直接替换（不与种子平均）、on<=0 样本出局不重置。

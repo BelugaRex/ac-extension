@@ -6298,9 +6298,9 @@ return { reapplySmartSensitivityNow };`
       && backgroundSource.includes("appendDiagnosticLog('error', 'toggle-refresh-recovery'"),
     '15E: 日志只进 local，并覆盖 init、PWM、消息汇聚与刷新恢复关键错误链');
 
-  assertPass(backgroundSource.includes("appendDiagnosticLog(bfcachePortClosed ? 'warn' : 'error', 'toggle-message', error)")
-      && /back\/forward cache/i.test(backgroundSource),
-    '15G: toggle-message 的 BFCache 断口降级为 warn，其它发送失败仍按 error');
+  assertPass(backgroundSource.includes("appendDiagnosticLog(benignPortClosed ? 'warn' : 'error', 'toggle-message', error)")
+      && backgroundSource.includes('/back\\/forward cache|message channel closed/i'),
+    '15G: toggle-message 的 BFCache 断口与消息通道关闭降级为 warn，其它发送失败仍按 error');
 
   const recentLogStart = popupSource.indexOf('function selectRecentDiagnosticEntries(');
   const recentLogEnd = popupSource.indexOf('\nbtnDiagnose.addEventListener', recentLogStart);

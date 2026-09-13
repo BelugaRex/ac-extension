@@ -3420,7 +3420,10 @@ async function runSmartStep(alarmContext = {}) {
         // 连轴转：ac-smart 在保险丝引爆前 1 分钟触发。先消费下一边界天气决策，
         // 仍超 25 分钟则把保险丝推到下一边界（压缩机不停机）；需求回落则让
         // 保险丝照常引爆（服务器关机），再按新时长在离格锚点补开，占空比无损。
-        const runThroughCycle = schedule.onMinutes === SMART_MODE.CYCLE_MINUTES
+        // Number 化与 offMinutes 同构：绕过 sanitize 的写入可能把 onMinutes 落成
+        // 字符串 "30"（2026-09-13 08:22 现场：打印 on=30/off=0 却判「实装非连转」，
+        // 连转延展白白停机 5 分钟再补开）。
+        const runThroughCycle = Number(schedule.onMinutes) === SMART_MODE.CYCLE_MINUTES
           && Number(schedule.offMinutes) === 0;
         const fuseTargetAt = Number(schedule.pageTimerTargetAt) || 0;
         // 本轮要重估的边界：保险丝前的评估闹钟（非常点）重估「即将到来的下一边界」；
@@ -3445,8 +3448,10 @@ async function runSmartStep(alarmContext = {}) {
         // skipped 真实原因：延展有多个互斥出口（实装非连转 / 闹钟即边界 / 覆写未确认），
         // WARN 只报余量会让「余量达标却放弃」看起来自相矛盾（2026-09-12 现场：余量
         // 120s ≥ 15s 仍 skipped，真因是覆写写入失败且证据被 reopen 清空）。
+        // JSON.stringify 原样暴露类型：字符串 "30" 显示为 on="30"，数字显示为 on=30，
+        // 现场日志不再自相矛盾（2026-09-13 08:22 同因）。
         let extendSkipReason = !runThroughCycle
-          ? `实装非连转 on=${Number(schedule.onMinutes)}/off=${Number(schedule.offMinutes)}`
+          ? `实装非连转 on=${JSON.stringify(schedule.onMinutes)}/off=${JSON.stringify(schedule.offMinutes)}`
           : arrivedBoundaryAt
             ? '闹钟即半点边界'
             : canExtendFuse
@@ -5398,12 +5403,15 @@ async function attemptACToggleOnExactHome(tabId, action, options = {}) {
   try {
     return await sendACToggleMessage(tabId, action, options);
   } catch (error) {
-    // BFCache 断口（页面进入 back/forward cache 导致消息通道关闭）是页面导航的预期现象，
-    // 且随后 attemptACToggleWithRecovery 会刷新页面重试自愈，故降级为 warn，
-    // 避免污染「本构建以来异常」统计；其余发送失败（注入失败、未知错误等）仍按 error 记录。
-    const bfcachePortClosed = /back\/forward cache/i.test(String(error?.message || error));
+    // BFCache 断口（页面进入 back/forward cache 导致消息通道关闭）与「listener 已返回
+    // 异步应答但通道先行关闭」是同族页面导航预期现象：切换指令往往已落页，恢复链
+    // attemptACToggleWithRecovery 会刷新页面重试自愈，故均降级为 warn，避免污染
+    // 「本构建以来异常」统计；恢复失败由 toggle-refresh-recovery 单独按 error 记录；
+    // 其余发送失败（注入失败、未知错误等）仍按 error 记录。
+    const benignPortClosed = /back\/forward cache|message channel closed/i
+      .test(String(error?.message || error));
     console.error('[AC扩展] 发送消息失败:', error?.message);
-    void appendDiagnosticLog(bfcachePortClosed ? 'warn' : 'error', 'toggle-message', error);
+    void appendDiagnosticLog(benignPortClosed ? 'warn' : 'error', 'toggle-message', error);
     return { success: false, tabId, error: error?.message || String(error) };
   }
 }

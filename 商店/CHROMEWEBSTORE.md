@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.22 |
+| 版本 | 0.9.23 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.22 更新说明
+## 0.9.23 更新说明
+
+### 中文
+
+修复连转延展的一次误判：诊断曾打印出自相矛盾的「实装非连转 on=30/off=0」（30/0 恰是连转），根因是时长字段被旧数据写成字符串后未做数值归一，导致整周期连转被误判并多停机 5 分钟。现判定与日志均对类型健壮，字符串会以 `on="30"` 形式原样出现在诊断里。同时，页面导航导致的「消息通道关闭」类回执丢失（切换本身多已成功）在诊断中降级为提示，不再显示为故障。
+
+### English
+
+Fixed a misclassification in run-through extension: diagnostics printed the self-contradictory "实装非连转 on=30/off=0" (30/0 IS the run-through pair) because a duration field persisted as a legacy string skipped numeric normalization, costing an extra 5-minute stop. Classification and logs are now type-robust, and strings surface verbatim as `on="30"`. Also, receipt-loss errors caused by page navigation ("message channel closed" — the toggle itself usually lands) are now downgraded to warnings instead of failures.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,8 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 "Copy medical record" now includes a full popup snapshot — version and build, AC state and countdown, automation and mode panels, operating-hours limit, balance estimate, and banner (captured at copy time) — followed by the complete doctor's checkup results, so a single paste provides both what the user saw and what the doctor found.
-
-## Previous release notes
 
 ### 中文
 
@@ -302,12 +310,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.22.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.23.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.22.zip`。
+2. 上传 `releases/ac-ust-v0.9.23.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
