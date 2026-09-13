@@ -118,6 +118,7 @@
   "diagnoseSWInitDone": { "message": "SW init done (started $1s ago, init $2s ago)" },
     "diagnoseTriMatch": { "message": "3-way match: live $1 = memory = storage = $2" },
     "diagnoseTriMismatch": { "message": "3-way check ($1): live=$2 memory=$3 storage=$4" },
+    "diagnoseEvalInFlight": { "message": "Evaluation in progress (fired at $1, next clock not committed yet)" },
   "diagnoseBgRepairSw": { "message": "Background checks and repair attempts responded (getSwStatus details unavailable, functions OK)" },
   "diagnoseGetSwFailed": { "message": "getSwStatus background failed: " },
   "diagnoseGetSwAbnormal": { "message": "getSwStatus abnormal response: " },

@@ -894,6 +894,16 @@ function areDiagnosticTriggersAligned(...triggerTimes) {
   return Math.max(...times) - Math.min(...times) < DIAGNOSTIC_TRIGGER_TOLERANCE_MS;
 }
 
+// 连转覆写的评估窗口（写 → 新鲜页验证 → 可能的补写重试）可长达数分钟；闹钟触发
+// 到新时钟提交之间，live 闹钟短暂缺失是预期瞬态，不是失步（2026-09-14 00:58 现场：
+// 评估第 28s 被诊断扫到，live=∅ 被误报 ❌）。
+const DIAGNOSTIC_EVAL_IN_FLIGHT_MS = 180000;
+
+function isDiagnosticEvaluationInFlight(triggerAt, now = Date.now()) {
+  const ageMs = now - Number(triggerAt);
+  return Number.isFinite(ageMs) && ageMs >= 0 && ageMs <= DIAGNOSTIC_EVAL_IN_FLIGHT_MS;
+}
+
 function getDiagnosticPageTimerExpectation(schedule, fallbackAt = 0) {
   if (schedule?.smartMode?.enabled !== true) {
     return { targetAt: Number(fallbackAt) || 0, source: 'local-trigger' };
@@ -1456,7 +1466,12 @@ btnDiagnose.addEventListener('click', async () => {
     if (automationPausedByActiveHours) {
       add(true, t('diagnoseAutomationPaused'));
     } else {
-      add(!!automationAlarm, formatAutomationAlarmDiagnostic('diagnosePwmExists') + (automationAlarm ? t('diagnosePwmTrigger') + new Date(automationAlarm.scheduledTime).toLocaleTimeString() + ')' : ''));
+      if (!automationAlarm && isDiagnosticEvaluationInFlight(effectiveNextTriggerAt)) {
+        // 闹钟刚引爆、评估（写 + 新鲜页验证）尚在途：live 缺失是预期瞬态。
+        add(true, t('diagnoseEvalInFlight', fmt(effectiveNextTriggerAt)));
+      } else {
+        add(!!automationAlarm, formatAutomationAlarmDiagnostic('diagnosePwmExists') + (automationAlarm ? t('diagnosePwmTrigger') + new Date(automationAlarm.scheduledTime).toLocaleTimeString() + ')' : ''));
+      }
       if (automationAlarm && s.clockMode === false && !effectiveNextTriggerAt) {
         add(false, formatAutomationAlarmDiagnostic('diagnosePwmSync'));
       } else if (automationAlarm && effectiveNextTriggerAt) {
@@ -1695,6 +1710,10 @@ btnDiagnose.addEventListener('click', async () => {
         // 暂停态预期没有 PWM 时钟，不把三方全空误报为失步。
       } else if (areDiagnosticTriggersAligned(memLive, memNext, storedNext)) {
         add(true, t('diagnoseTriMatch', automationAlarmName, fmt(memLive)));
+      } else if (memLive === 0 && memNext > 0 && memNext === storedNext
+                 && isDiagnosticEvaluationInFlight(memNext)) {
+        // 闹钟已引爆、评估在途：内存/storage 仍持旧触发时刻，属预期瞬态。
+        add(true, t('diagnoseEvalInFlight', fmt(memNext)));
       } else {
         add(false, t('diagnoseTriMismatch', automationAlarmName, fmt(memLive), fmt(memNext), fmt(storedNext)));
       }

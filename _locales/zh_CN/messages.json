@@ -118,6 +118,7 @@
   "diagnoseSWInitDone": { "message": "SW init 已完成 (启动 $1s 前，init $2s 前)", "description": "诊断：SW init 完成。$1=启动秒数，$2=init秒数" },
     "diagnoseTriMatch": { "message": "三方一致: live $1 = 内存 = storage = $2", "description": "诊断：三方一致。$1=当前模式闹钟，$2=触发时间" },
     "diagnoseTriMismatch": { "message": "三方校验($1): live=$2 内存=$3 storage=$4", "description": "诊断：三方校验。$1=当前模式闹钟，$2/$3/$4=live/内存/storage 触发时间" },
+    "diagnoseEvalInFlight": { "message": "评估进行中（触发时刻 $1，新时钟待提交）", "description": "诊断：闹钟已引爆但新时钟未提交的预期瞬态" },
   "diagnoseBgRepairSw": { "message": "后台检查与修复尝试已响应（getSwStatus 详细状态不可用，功能正常）", "description": "检查与修复尝试：后台接口正常但详细状态接口不可用" },
   "diagnoseGetSwFailed": { "message": "getSwStatus 后台失败: ", "description": "诊断：getSwStatus 失败前缀" },
   "diagnoseGetSwAbnormal": { "message": "getSwStatus 异常响应: ", "description": "诊断：getSwStatus 异常前缀" },
