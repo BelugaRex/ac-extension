@@ -4826,7 +4826,10 @@ async function armPowerOffTimerEnsuringOn(
       automationRevision,
       automationMode
     });
-    const recoveryDeadline = Date.now() + 15000;
+    // 45s：覆写失败后的补开机轮询与其它页面等待同口径——开机点击后页面会整页
+    // 重载（Execution succeeded → 导航），慢服务器下 15s 常常读不到 ON
+    // （2026-09-14 01:29、01:59 两例「重试开机仍未确认」）。
+    const recoveryDeadline = Date.now() + 45000;
     let recoveryStatus = await getCurrentACStatus(controlTabId);
     while (recoveryToggle?.success && recoveryStatus?.isOn !== true && Date.now() < recoveryDeadline) {
       await sleep(1500);
