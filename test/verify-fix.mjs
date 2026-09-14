@@ -408,7 +408,7 @@ async function runTests() {
   assertPass(smartCold.valid === true && smartCold.onMinutes === 0,
     'smart: 冷天 T_in=18 需求 0.8 分钟 → 压缩机死区强制不开启');
 
-  // 极热 + 满灵敏度 → 连轴转 30/0（建议超 25 分钟则整周期开启）
+  // 极热 + 满灵敏度 → 连轴转 30/0（建议超 26 分钟则整周期开启）
   const smartHot = smartMode.computeSmartOnMinutes({
     sensitivity: 10, temperature: 35,
     observations: [{ t: rtNight, c: 35 }], nowMs: rtNight
@@ -417,7 +417,7 @@ async function runTests() {
       && smartHot.onMinutes === 30 && smartHot.offMinutes === 0,
     'smart: 极热满灵敏度 → 连轴转 30/0，顺延到下一半点重估');
 
-  // tRaw 落在 [24.5, 25.5) → 仍 25/5，不误入连轴转（T_in = 33.7 → tRaw 24.82）
+  // tRaw 落在 [24.5, 26.5) → 仍 25/5，不误入连轴转（T_in = 33.7 → tRaw 24.82）
   const smartHotEdge = smartMode.computeSmartOnMinutes({
     sensitivity: 10, temperature: 33.7,
     observations: [{ t: rtNight, c: 33.7 }], nowMs: rtNight
@@ -425,6 +425,15 @@ async function runTests() {
   assertPass(smartHotEdge.runThrough !== true
       && smartHotEdge.onMinutes === 25 && smartHotEdge.offMinutes === 5,
     'smart: tRaw<25.5 仍 25/5，不误入连轴转');
+
+  // 需求折算 26 → 仍 25/5：0.9.29 连转触发线上调后（tRaw ≥ 26.5 才 30/0）
+  const smartHotEdge26 = smartMode.computeSmartOnMinutes({
+    sensitivity: 10, temperature: 34.5,
+    observations: [{ t: rtNight, c: 34.5 }], nowMs: rtNight
+  });
+  assertPass(smartHotEdge26.runThrough !== true
+      && smartHotEdge26.onMinutes === 25 && smartHotEdge26.offMinutes === 5,
+    'smart: 需求折算 26 → 仍 25/5，超过 26 才整周期连轴转');
 
   // EWMA 序列 + 满灵敏度 → 需求 26.6 → 连轴转（观测序列整体 +4°C 抬升 T_in）
   const smartRunThroughEwma = smartMode.computeSmartOnMinutes({
@@ -464,15 +473,15 @@ async function runTests() {
       && belowLineDry.onMinutes === 6 && belowLineDry.offMinutes === 24,
     'hotNight: 线下 26.5°C 按体感需求给量（湿热 11/19，干热 6/24）');
 
-  // 正午太阳项抬升 T_in：同观测 32°C，正午 T_in = 34.5
+  // 正午太阳项抬升 T_in：同观测 32.5°C，正午 T_in = 35
   const smartSolarNoon = smartMode.computeSmartOnMinutes({
-    sensitivity: 10, temperature: 32,
-    observations: [{ t: rtNoon, c: 32 }], nowMs: rtNoon
+    sensitivity: 10, temperature: 32.5,
+    observations: [{ t: rtNoon, c: 32.5 }], nowMs: rtNoon
   });
   assertPass(smartSolarNoon.runThrough === true
-      && Math.abs(smartSolarNoon.tIn - 34.5) < 0.01
-      && Math.abs(smartSolarNoon.atIn - 40.34) < 0.01,
-    'runThrough: 正午太阳项 +2.5°C 抬升 T_in = 34.5，触发连轴转');
+      && Math.abs(smartSolarNoon.tIn - 35) < 0.01
+      && Math.abs(smartSolarNoon.atIn - 40.84) < 0.01,
+    'runThrough: 正午太阳项 +2.5°C 抬升 T_in = 35，触发连轴转');
 
   // 连轴转三态机（smart-phase）：30/0 状态机 + 离格补开锚点
   const rtBoundary = new Date(2026, 8, 9, 22, 30, 0, 0).getTime();

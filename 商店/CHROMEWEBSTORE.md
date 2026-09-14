@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.28 |
+| 版本 | 0.9.29 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.28 更新说明
+## 0.9.29 更新说明
+
+### 中文
+
+连轴转触发线从「需求超过 25 分钟」上调到「超过 26 分钟」：折算需求恰为 26 分钟的边缘工况仍按 25/5 封顶运行，只有需求更强时才整周期连转，降低整周期连续运转的频次。
+
+### English
+
+The continuous-run trigger moves from "demand above 25 minutes" to "above 26 minutes": cycles whose demand rounds to 26 minutes stay capped at the normal 25/5 duty, and only stronger demand switches to the full-period run, reducing how often continuous operation happens.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,16 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 The smart control switches to a gentler proportional cooling curve for a one-day experiment: the demand formula becomes K×1×(apparent − 23). On hot nights each cycle runs roughly half the previous minutes (about 13/17 at 31.6°C apparent on full sensitivity), slightly more below 27°C apparent, and the continuous-run threshold moves beyond realistic weather, so hot nights run mostly as a duty cycle instead of full-period runs.
-
-## Previous release notes
-
-### 中文
-
-智能控制的舒适零点从体感 23°C 上调到 25°C（零点判别实验）：同样室温下智能模式给出的开启时长整体减少，连转门槛相应上移 2°C。
-
-### English
-
-The comfort zero point of the smart control formula moves from 23°C to 25°C apparent temperature (zero-point calibration experiment): at the same room temperature the smart mode schedules less running time, and the continuous-run threshold shifts up by 2°C accordingly.
 
 ### 中文
 
@@ -342,12 +342,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.28.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.29.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.28.zip`。
+2. 上传 `releases/ac-ust-v0.9.29.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

@@ -290,7 +290,7 @@ export function runSmartModeCases(assertPass) {
   const cachedWeatherDecision = consumeStoredWeather
     ? consumeStoredWeather({
       fetchedAt: preparedBoundary - 10 * 60_000,
-      temperature: 36.5,
+      temperature: 37,
       dewPoint: 20,
       windSpeedMs: 0,
       stale: false,
@@ -303,12 +303,12 @@ export function runSmartModeCases(assertPass) {
       && cachedWeatherDecision.onMinutes === 30
       && cachedWeatherDecision.offMinutes === 0
       && cachedWeatherDecision.boundaryAt === preparedBoundary,
-    'smart-plan: 目标 plan 丢失时可用边界前的新鲜本地天气重算（36.5°C 单点 → 连轴转 30/0）');
+    'smart-plan: 目标 plan 丢失时可用边界前的新鲜本地天气重算（37°C 单点 → 连轴转 30/0）');
 
   const cachedLegacyRainDecision = consumeStoredWeather
     ? consumeStoredWeather({
       fetchedAt: preparedBoundary - 10 * 60_000,
-      temperature: 36.5,
+      temperature: 37,
       dewPoint: 20,
       windSpeedMs: 0,
       rainMm: 999,
