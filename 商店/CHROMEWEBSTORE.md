@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.30 |
+| 版本 | 0.9.31 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,25 +23,25 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.30 更新说明
+## 0.9.31 更新说明
 
 ### 中文
 
-负载增益回调到 2 分钟/°C（零点保持体感 23°C）：热夜制冷力度恢复到减半前水平，满档在体感约 31.8°C（折合室内约 26°C）恢复整周期连转能力；连转触发线维持「需求超过 26 分钟」。
+舒适零点回调到体感 25°C（增益保持 2 分钟/°C）：同温下智能模式开启时长整体减少，整周期连转门槛上移到体感约 33.8°C（折合室内约 28°C）；连转触发线维持「需求超过 26 分钟」。
 
 ### English
 
-The load gain returns to 2 minutes per °C (comfort zero stays at 23°C apparent): hot-night cooling power is restored to the pre-halving level, and full sensitivity regains the full-period run at about 31.8°C apparent (around 26°C indoor), with the continuous-run trigger still at "demand above 26 minutes".
+The comfort zero point moves back to 25°C apparent (gain stays at 2 minutes per °C): smart mode schedules fewer minutes at the same room temperature, the full-period run threshold rises to about 33.8°C apparent (around 28°C indoor), and the trigger stays at "demand above 26 minutes".
 
 ## Previous release notes
 
 ### 中文
 
-连轴转触发线从「需求超过 25 分钟」上调到「超过 26 分钟」：折算需求恰为 26 分钟的边缘工况仍按 25/5 封顶运行，只有需求更强时才整周期连转，降低整周期连续运转的频次。
+负载增益回调到 2 分钟/°C：热夜制冷力度恢复到减半前水平，满档在体感约 31.8°C（折合室内约 26°C）恢复整周期连转能力；连转触发线维持「需求超过 26 分钟」。
 
 ### English
 
-The continuous-run trigger moves from "demand above 25 minutes" to "above 26 minutes": cycles whose demand rounds to 26 minutes stay capped at the normal 25/5 duty, and only stronger demand switches to the full-period run, reducing how often continuous operation happens.
+The load gain returns to 2 minutes per °C: hot-night cooling power is restored to the pre-halving level, and full sensitivity regains the full-period run at about 31.8°C apparent (around 26°C indoor), with the continuous-run trigger still at "demand above 26 minutes".
 
 ### 中文
 
@@ -342,12 +342,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.30.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.31.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.30.zip`。
+2. 上传 `releases/ac-ust-v0.9.31.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
