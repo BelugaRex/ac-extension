@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.27 |
+| 版本 | 0.9.28 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.27 更新说明
+## 0.9.28 更新说明
+
+### 中文
+
+智能控制改为更平缓的比例式制冷（一天实验）：需求公式变为 K×1×(体感−23)。热夜每周期开启时长约减半（体感 31.6°C 满档约 13/17），体感 27°C 以下反而略有增加；整周期连转门槛升至现实气象之外，热夜基本以「开几分钟歇几分钟」的占空比运行。
+
+### English
+
+The smart control switches to a gentler proportional cooling curve for a one-day experiment: the demand formula becomes K×1×(apparent − 23). On hot nights each cycle runs roughly half the previous minutes (about 13/17 at 31.6°C apparent on full sensitivity), slightly more below 27°C apparent, and the continuous-run threshold moves beyond realistic weather, so hot nights run mostly as a duty cycle instead of full-period runs.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,16 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 The comfort zero point of the smart control formula moves from 23°C to 25°C apparent temperature (zero-point calibration experiment): at the same room temperature the smart mode schedules less running time, and the continuous-run threshold shifts up by 2°C accordingly.
-
-## Previous release notes
-
-### 中文
-
-连续运行的关机时间延长失败后的自动恢复更从容：延长失败后的补开机确认轮询从 15 秒加长到 45 秒（开机后页面会整页重载，慢服务器下 15 秒常常确认不到开机成功），减少热时段不必要的多停机一次。
-
-### English
-
-Smoother automatic recovery after a failed run-through fuse extension: the post-failure power-on confirmation poll was extended from 15 to 45 seconds (toggling on reloads the page, and on a slow server 15 seconds was often too short to confirm), reducing unnecessary extra stops during hot periods.
 
 ### 中文
 
@@ -342,12 +342,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.27.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.28.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.27.zip`。
+2. 上传 `releases/ac-ust-v0.9.28.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
