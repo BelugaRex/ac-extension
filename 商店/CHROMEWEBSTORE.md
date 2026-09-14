@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.29 |
+| 版本 | 0.9.30 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.29 更新说明
+## 0.9.30 更新说明
+
+### 中文
+
+负载增益回调到 2 分钟/°C（零点保持体感 23°C）：热夜制冷力度恢复到减半前水平，满档在体感约 31.8°C（折合室内约 26°C）恢复整周期连转能力；连转触发线维持「需求超过 26 分钟」。
+
+### English
+
+The load gain returns to 2 minutes per °C (comfort zero stays at 23°C apparent): hot-night cooling power is restored to the pre-halving level, and full sensitivity regains the full-period run at about 31.8°C apparent (around 26°C indoor), with the continuous-run trigger still at "demand above 26 minutes".
+
+## Previous release notes
 
 ### 中文
 
@@ -32,16 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 The continuous-run trigger moves from "demand above 25 minutes" to "above 26 minutes": cycles whose demand rounds to 26 minutes stay capped at the normal 25/5 duty, and only stronger demand switches to the full-period run, reducing how often continuous operation happens.
-
-## Previous release notes
-
-### 中文
-
-智能控制改为更平缓的比例式制冷（一天实验）：需求公式变为 K×1×(体感−23)。热夜每周期开启时长约减半（体感 31.6°C 满档约 13/17），体感 27°C 以下反而略有增加；整周期连转门槛升至现实气象之外，热夜基本以「开几分钟歇几分钟」的占空比运行。
-
-### English
-
-The smart control switches to a gentler proportional cooling curve for a one-day experiment: the demand formula becomes K×1×(apparent − 23). On hot nights each cycle runs roughly half the previous minutes (about 13/17 at 31.6°C apparent on full sensitivity), slightly more below 27°C apparent, and the continuous-run threshold moves beyond realistic weather, so hot nights run mostly as a duty cycle instead of full-period runs.
 
 ### 中文
 
@@ -342,12 +342,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.29.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.30.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.29.zip`。
+2. 上传 `releases/ac-ust-v0.9.30.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
