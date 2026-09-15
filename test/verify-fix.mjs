@@ -3483,6 +3483,33 @@ async function runTests() {
   assertPass(smartRepairBody.includes('await getCurrentPageTimer()')
       && smartRepairBody.includes('parsePageTimerValue('),
     '11E-2: 证明缺失但页面已有定时器时也跳过重写，避免反复设置误报未确认');
+  // 0.9.34：0.8.15 先行发布病历回归钉——repair 路径「先清闹钟再建」，计划缺少
+  // 未来触发时间时抛出会留下零闹钟（智能自动化静默死亡、空调无保险丝整日不关）。
+  const automationAlarmCreatorBody = extractSourceSection(
+    backgroundSource,
+    'async function createAutomationAlarmFromPlan(',
+    '\nfunction runSerializedAutomationAlarmWrite',
+    'createAutomationAlarmFromPlan'
+  );
+  const pwmAlarmCreatorBody = extractSourceSection(
+    backgroundSource,
+    'async function createPwmAlarmFromPlan(',
+    '\nasync function loadScheduleFromStorage()',
+    'createPwmAlarmFromPlan'
+  );
+  assertPass(!automationAlarmCreatorBody.includes('throw new Error')
+      && automationAlarmCreatorBody.includes('缺少未来触发时间，钳制为 1 分钟后重估')
+      && automationAlarmCreatorBody.includes('nextTriggerAt = Date.now() + 60_000;')
+      && automationAlarmCreatorBody.includes("appendDiagnosticLog('warn', 'automation-plan-clamped'")
+      && !pwmAlarmCreatorBody.includes('throw new Error')
+      && pwmAlarmCreatorBody.includes('缺少未来触发时间，钳制为 1 分钟后重估')
+      && pwmAlarmCreatorBody.includes('nextTriggerAt = Date.now() + 60_000;'),
+    '11E-3: 陈旧计划在闹钟创建器内钳制为 1 分钟后重估而非抛出——「先清后建」抛错不再留下零闹钟（0.8.15 病历回归钉）');
+  assertPass(smartRepairBody.includes('retryAt: Date.now() + 60000')
+      && !smartRepairBody.includes('retryAt: now + 60000')
+      && smartBody.includes('retryAt: Date.now() + 60000')
+      && !smartBody.includes('retryAt: now + 60000'),
+    '11E-4: 修理/重试计划用新鲜时钟计算 retryAt——入口捕获的 now 已经历状态读取与写入长流程，陈旧 now+60s 是 0.8.15 「计划缺少未来触发时间」的直接根因');
   const toggleTimerIdx = toggleBody.indexOf('await setPageTimer(schedule.onMinutes');
   const toggleOffIdx = toggleBody.indexOf("schedule.pwmState = currentOn ? 'off' : 'on';");
   assertPass(toggleTimerIdx > 0

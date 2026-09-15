@@ -1911,9 +1911,16 @@ async function createAutomationAlarmFromPlan(
   automationRevision = null
 ) {
   const automationMode = alarmName === 'ac-smart' ? 'smart' : 'pwm';
-  const nextTriggerAt = Number(plan?.nextTriggerAt);
+  let nextTriggerAt = Number(plan?.nextTriggerAt);
+  // 0.9.34：陈旧/非法计划不再抛出——调用点普遍「先清闹钟再建」，此处抛出会留下
+  // 零闹钟（0.8.15 先行发布病历的根因：repair 后整条智能自动化静默死亡，空调
+  // 无保险丝整日不关）。钳制到 1 分钟后重估 = 退化为当前状态重排，自动化保活。
   if (!Number.isFinite(nextTriggerAt) || nextTriggerAt <= Date.now()) {
-    throw new Error(`${logTag}: automation plan 缺少未来触发时间`);
+    console.warn(`[AC扩展] ${logTag}: automation plan 缺少未来触发时间，钳制为 1 分钟后重估`);
+    void appendDiagnosticLog('warn', 'automation-plan-clamped', new Error(
+      `${logTag}: plan 触发时刻非未来（raw=${Number.isFinite(nextTriggerAt) ? nextTriggerAt : 'NaN'}），已钳制`
+    ));
+    nextTriggerAt = Date.now() + 60_000;
   }
 
   return runSerializedAutomationAlarmWrite(async () => {
@@ -2028,9 +2035,13 @@ async function createPwmAlarmFromPlan(
   logTag = 'PWM',
   automationRevision = null
 ) {
-  const nextTriggerAt = Number(plan?.nextTriggerAt);
+  let nextTriggerAt = Number(plan?.nextTriggerAt);
   if (!Number.isFinite(nextTriggerAt) || nextTriggerAt <= Date.now()) {
-    throw new Error(`${logTag}: PWM plan 缺少未来触发时间`);
+    console.warn(`[AC扩展] ${logTag}: PWM plan 缺少未来触发时间，钳制为 1 分钟后重估`);
+    void appendDiagnosticLog('warn', 'automation-plan-clamped', new Error(
+      `${logTag}: PWM plan 触发时刻非未来（raw=${Number.isFinite(nextTriggerAt) ? nextTriggerAt : 'NaN'}），已钳制`
+    ));
+    nextTriggerAt = Date.now() + 60_000;
   }
 
   return runSerializedAutomationAlarmWrite(async () => {
@@ -3115,7 +3126,9 @@ async function runSmartStep(alarmContext = {}) {
     const retryPlan = planSmartOnRetryExceptionRecovery(
       schedule,
       boundaryAt,
-      { now, retryAt: now + 60000 }
+      // 0.9.34：新鲜时钟（同 repairSmartScheduleClock）——runSmartStep 入口的
+      // now 已经历开机点击长流程，页面慢超 60s 时 now+60000 已是过去。
+      { now, retryAt: Date.now() + 60000 }
     );
     if (!retryPlan || Number(retryPlan.nextTriggerAt) <= now) return false;
     applySmartPlanState(retryPlan);
@@ -5886,10 +5899,13 @@ async function repairSmartScheduleClock(options = {}) {
     }
     if (!timerResult?.success) {
       schedule.pageTimerError = `Smart 关机定时器未确认：${timerResult?.error || '未知错误'}${timerResult?.failureStage ? `（${timerResult.failureStage}）` : ''}；1 分钟后重试`;
+      // 0.9.34：重试时刻用新鲜时钟——函数入口捕获的 now 已经历状态读取与
+      // setPageTimer（可达 45s+）长流程，页面慢超 60s 时 now+60000 已是过去，
+      // 0.8.15 先行发布曾因此「计划缺少未来触发时间」抛错并留下零闹钟。
       const retryPlan = planSmartOnRetryExceptionRecovery(
         schedule,
         storedBoundaryAt,
-        { now, retryAt: now + 60000 }
+        { now, retryAt: Date.now() + 60000 }
       );
       applySmartPlanState(retryPlan);
       schedule.smartOnBoundaryAt = Number(retryPlan.boundaryAt) || 0;
