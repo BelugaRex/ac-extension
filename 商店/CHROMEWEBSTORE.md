@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.31 |
+| 版本 | 0.9.32 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.31 更新说明
+## 0.9.32 更新说明
+
+### 中文
+
+连转延续确认成功后，会自动刷新一次固定的冷气页面，让页面上显示的关机时间与服务器端保持同步（此前页面显示会停留在上一轮写入值，需手动刷新才能追上）。刷新为显示层复核动作，失败静默、不影响已确认的控制状态。
+
+### English
+
+After a run-through continuation is confirmed, the pinned AC page now refreshes itself once to sync the displayed power-off time with the server side (previously the display would stay on the previous cycle's value until manually refreshed). The refresh is a display-layer review: it fails silently and does not affect the confirmed control state.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,16 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 The comfort zero point moves back to 25°C apparent (gain stays at 2 minutes per °C): smart mode schedules fewer minutes at the same room temperature, the full-period run threshold rises to about 33.8°C apparent (around 28°C indoor), and the trigger stays at "demand above 26 minutes".
-
-## Previous release notes
-
-### 中文
-
-负载增益回调到 2 分钟/°C：热夜制冷力度恢复到减半前水平，满档在体感约 31.8°C（折合室内约 26°C）恢复整周期连转能力；连转触发线维持「需求超过 26 分钟」。
-
-### English
-
-The load gain returns to 2 minutes per °C: hot-night cooling power is restored to the pre-halving level, and full sensitivity regains the full-period run at about 31.8°C apparent (around 26°C indoor), with the continuous-run trigger still at "demand above 26 minutes".
 
 ### 中文
 
@@ -342,12 +342,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.31.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.32.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.31.zip`。
+2. 上传 `releases/ac-ust-v0.9.32.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

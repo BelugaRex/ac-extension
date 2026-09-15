@@ -3499,6 +3499,8 @@ async function runSmartStep(alarmContext = {}) {
                 continuedSemanticTargetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS,
                 'smart-runthrough-continue'
               );
+              // 显示复核：隐藏页确认保险丝写入后，刷新 pinned 页面同步 picker 显示
+              void syncPinnedPageAfterRunthroughExtend();
               return;
             }
             // 保险丝改写失败：原保险丝照常引爆（服务器关机），交给下方「尽快补开」。
@@ -5452,6 +5454,25 @@ async function refreshACControlPage(tabId) {
     console.error('[AC扩展] 恢复 AC 控制页面失败:', error?.message);
     void appendDiagnosticLog('error', 'toggle-refresh-recovery', error);
     return null;
+  }
+}
+
+// 连转延续确认后的显示层复核（0.9.32，作者 2026-09-15 提议）：连转覆写经隐藏页
+// 通道写入服务器，pinned 页面的 picker 不会自动重渲染，刷新一次让显示与服务器端
+// 保险丝重新同步。与 refreshACControlPage 的区别：不写诊断事件、不阻塞主流程——
+// 控制状态已由隐藏页新鲜读回确认，这是给人看的复核，失败静默。
+// 连转延续确认后的显示层复核（0.9.32，作者 2026-09-15 提议）：连转覆写经隐藏页
+// 通道写入服务器，pinned 页面的 picker 不会自动重渲染，刷新一次让显示与服务器端
+// 保险丝重新同步。复用 refreshACControlPage（9N 唯一 reload/update 出口，自带
+// 登录跳转回 home 处理）；失败静默——控制状态已由隐藏页新鲜读回确认，这是给人看的复核。
+async function syncPinnedPageAfterRunthroughExtend() {
+  try {
+    const homeTabs = await chrome.tabs.query({ url: 'https://w5.ab.ust.hk/njggt/app/*' });
+    const homeTab = homeTabs.find(tab => tab.url === AC_PAGE && !tab.discarded);
+    if (!homeTab) return;
+    await refreshACControlPage(homeTab.id);
+  } catch (error) {
+    // 显示层复核失败静默：控制状态已由隐藏页读回确认，无需打扰用户
   }
 }
 
