@@ -1961,6 +1961,18 @@ async function runTests() {
   assertPass(ensureBody.includes('await sleepInPageWorld(AC_STATE_SETTLE_MS);')
       && pageConfirmSource.includes('const AC_STATE_SETTLE_MS = 10000;'),
     '9C: 每次 click 后等待 10 秒再递归复查');
+  const unconfirmedBranchStart = ensureBody.indexOf("executionSuccess?.error || '未知错误'");
+  const stateFirstSettleIdx = ensureBody.indexOf('await sleepInPageWorld(AC_STATE_SETTLE_MS);', unconfirmedBranchStart);
+  const stateFirstSuccessIdx = ensureBody.indexOf('popupUnconfirmed: true');
+  assertPass(unconfirmedBranchStart > 0
+      && stateFirstSettleIdx > unconfirmedBranchStart
+      && stateFirstSuccessIdx > stateFirstSettleIdx
+      && ensureBody.indexOf('executionSuccessUnconfirmed: true') > stateFirstSuccessIdx
+      && ensureBody.includes('状态优先判成功'),
+    '9C-1: 弹窗超时分支状态优先——settle 后读实际开关状态，达标判成功（popupUnconfirmed）、未达标才失败（现场 03:00 快照回归钉）');
+  assertPass(backgroundSource.includes("appendDiagnosticLog('warn', 'toggle-state-first'")
+      && backgroundSource.includes('toggleResult?.success && toggleResult?.popupUnconfirmed'),
+    '9C-2: 状态优先成功在后台记 ⚠️ toggle-state-first 观察事件，不再计入故障');
   assertPass(countOccurrences(ensureBody, 'clickElementOnceInPageWorld(sw)') === 1,
     '9D: ensureACState 每轮只有一个 AC 开关点击调用点');
   assertPass(countOccurrences(pageConfirmSource, 'element.click();') === 1,

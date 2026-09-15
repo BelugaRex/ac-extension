@@ -5423,7 +5423,16 @@ async function attemptACToggleOnExactHome(tabId, action, options = {}) {
   }
 
   try {
-    return await sendACToggleMessage(tabId, action, options);
+    const toggleResult = await sendACToggleMessage(tabId, action, options);
+    if (toggleResult?.success && toggleResult?.popupUnconfirmed) {
+      // 0.9.35 状态优先判定：成功弹窗未确认但实际开关状态已达标（page-confirm
+      // ensureACState 在 settle 后读回）。记 ⚠️ 供观察该路径的出现频率——若
+      // 每个边界都出现，说明成功弹窗等待窗需要另调，而非报故障。
+      void appendDiagnosticLog('warn', 'toggle-state-first', new Error(
+        '成功弹窗未确认，按实际开关状态判成功（状态优先）'
+      ));
+    }
+    return toggleResult;
   } catch (error) {
     // BFCache 断口（页面进入 back/forward cache 导致消息通道关闭）与「listener 已返回
     // 异步应答但通道先行关闭」是同族页面导航预期现象：切换指令往往已落页，恢复链

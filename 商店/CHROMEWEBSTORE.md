@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.34 |
+| 版本 | 0.9.35 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.34 更新说明
+## 0.9.35 更新说明
+
+### 中文
+
+开机确认改为「状态优先、弹窗辅助」：点击开关后若「Execution succeeded」成功提示 15 秒内未出现（慢服务器/慢渲染下偶发），扩展不再把整轮开机报成故障——它会先等状态稳定再读实际开关状态，已达标即判成功（在诊断里记一条 ⚠️ 供观察）；只有实际状态未达标才走刷新恢复与重试。此前这类瞬态会被记成 ❌ 并触发一次额外的页面刷新。
+
+### English
+
+Power-on confirmation now treats the actual switch state as the source of truth, with the success toast as an auxiliary signal: if the "Execution succeeded" toast does not appear within 15 seconds (occasionally on slow servers), the extension no longer flags the whole power-on as failed — it waits for the UI to settle, reads back the actual switch state, and succeeds if the target state is already reached (logging a ⚠️ diagnostic entry for observability); only a genuinely unreached state falls through to the refresh-recovery and retry path.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,8 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 Fixed a reliability defect seen in the field on the early-access build: when a scheduled next-trigger time turned out to be in the past (possible when page writes are slow), the extension used to clear the alarm first and then fail to recreate it, leaving zero alarms — smart automation went silent and a running AC lost its power-off fuse. A stale plan is now clamped to "retry in 1 minute" (with a ⚠️ diagnostic entry) so automation never goes dark over a single bad plan; repair and retry paths also compute retry times with a fresh clock.
-
-## Previous release notes
 
 ### 中文
 
@@ -358,12 +366,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.34.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.35.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.34.zip`。
+2. 上传 `releases/ac-ust-v0.9.35.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

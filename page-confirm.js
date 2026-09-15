@@ -431,6 +431,26 @@
     }
     if (!executionSuccess?.success) {
       console.warn(`[AC扩展] ensureACState: 第 ${clickCount + 1} 次点击后未等到 Execution succeeded: ${executionSuccess?.error || '未知错误'}`);
+      // 0.9.35：状态优先、弹窗辅助——「Execution succeeded」只是服务端确认的
+      // 辅助信号，慢服务器/慢渲染下成功 toast 15s 内可能不出现，而开关实际已
+      // 翻转（现场多次把整轮开机报成 ERROR 并触发刷新恢复，如 09/16 03:00 快照）。
+      // 先等
+      // settle 窗口让乐观 UI/服务端回写稳定，再读实际开关状态：已达标判成功
+      // （popupUnconfirmed 标记供后台记 ⚠️ 观察频率）；未达标才走原失败路径。
+      await sleepInPageWorld(AC_STATE_SETTLE_MS);
+      const stateFirstCancellationError = getAutomaticOnCancellationError();
+      if (stateFirstCancellationError) {
+        return failureResult(beforeClick, clickCount + 1, stateFirstCancellationError);
+      }
+      const afterUnconfirmedClick = getACStatusInPageWorld();
+      if (typeof afterUnconfirmedClick.isOn === 'boolean'
+          && afterUnconfirmedClick.isOn === targetState) {
+        console.log(`[AC扩展] ensureACState: 第 ${clickCount + 1} 次点击后弹窗未确认，但状态已达目标 → 状态优先判成功`);
+        return {
+          ...successResult(afterUnconfirmedClick, clickCount + 1),
+          popupUnconfirmed: true
+        };
+      }
       return {
         ...failureResult(
           beforeClick,
