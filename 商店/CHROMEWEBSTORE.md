@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.32 |
+| 版本 | 0.9.33 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.32 更新说明
+## 0.9.33 更新说明
+
+### 中文
+
+舒适零点从体感 25°C 回调到 23°C（增益保持 2 分钟/°C）：同一温度下智能模式开启时长整体增加（体感 30.3°C 满档 16→20 分钟，31.6°C 满档恢复 25/5 封顶），整周期连转门槛回落到体感约 31.8°C（折合室内约 26°C）；连转触发线维持「需求超过 26 分钟」。
+
+### English
+
+The comfort zero point moves back from 25°C to 23°C apparent (gain stays at 2 minutes per °C): smart mode schedules more minutes at the same room temperature (full slider gives 20 instead of 16 minutes at 30.3°C apparent, and 25/5 again at 31.6°C), while the full-period run threshold comes back down to about 31.8°C apparent (around 26°C indoor); the trigger stays at "demand above 26 minutes".
+
+## Previous release notes
 
 ### 中文
 
@@ -32,8 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 After a run-through continuation is confirmed, the pinned AC page now refreshes itself once to sync the displayed power-off time with the server side (previously the display would stay on the previous cycle's value until manually refreshed). The refresh is a display-layer review: it fails silently and does not affect the confirmed control state.
-
-## Previous release notes
 
 ### 中文
 
@@ -342,12 +350,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.32.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.33.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.32.zip`。
+2. 上传 `releases/ac-ust-v0.9.33.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
