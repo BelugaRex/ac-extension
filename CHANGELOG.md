@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.39
+
+- 修复迟到边界补开取证行的 TDZ 崩溃（0.9.36 起潛伏）：该行把下方才声明的 `const afterConfirmedOffPlan` 用在了自己的声明之前，而它只在「planner 拒绍」这条唯一路径上执行——取证语句先抛 ReferenceError，整轮智能步骤被外层 catch 收成 ❌ `smart-step`，且**跳过 commitSmartAlarm**（下一轮 ac-smart 闹钟不再建立）。现在只引用本轮已知的 `plan.nextTriggerAt`（文案改为「下一轮不早于」），拒绍原因正常落档。回归钉 9C-8（主回归 742→743）。
+- 本版发现于 `refactor: 连转周期延续处置提炼为 continueRunThroughCycle`（`3d564dc`）之后的重构审查：把 300 行 finish 分支拆开后才看清「取证引用尚未初始化的绑定」这类时序缺陷。提炼与修复分两次提交，行为改动单独成版。
+
 ## 0.9.38
 
 - 看门狗补确认（2026-09-16 23:00 现场驱动）：ensure-on defer 后若切换实际已落页（AC ON）而页面保险丝缺失（OFF 态写入被开机清空、defer 路径未走到补设），看门狗按计划语义锚点（smartPlannedOnAt/smartOnBoundaryAt + 实装 on，连转带过冲）补写保险丝并清横幅——「ON 无保险丝」窗口从 ≤30min（下一半点）收窄到 ≤5min（看门狗粒度）。新诊断码 🔧 `smart-on-fuse-healed`（入自愈图例）/ `smart-on-fuse-heal-failed`。回归钉 9C-7。

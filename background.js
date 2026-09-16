@@ -3674,10 +3674,15 @@ async function runSmartStep(alarmContext = {}) {
           }
           // 0.9.36 取证：迟到补开被 planner 拒绝时必须留痕（沿用延展失败
           // 独立入档先例——下方 fall-through 会清掉可被清空的 schedule 字段）。
+          // 0.9.39 修复：此处只能引用本轮计划 plan.nextTriggerAt。原写法引用下方才
+          // 声明的 const afterConfirmedOffPlan（TDZ），而本分支正是「planner 拒绝」
+          // 的唯一路径——取证语句自己先抛 ReferenceError，整轮以 ❌ smart-step 收场
+          // 且不再提交 ac-smart 闹钟（0.9.36 起潜伏）。落穿支对下一轮只保证
+          // nextTriggerAt ≥ plan.nextTriggerAt（拒绝则原样提交），故文案取「不早于」。
           void appendDiagnosticLog('warn', 'smart-on-skipped',
             `迟到边界未补开：planner 拒绝（${lateWakePlan.reason || '未知'}），`
             + `锚点 ${new Date(arrivedBoundaryAt).toLocaleTimeString()}，`
-            + `顺延至 ${new Date(afterConfirmedOffPlan?.nextTriggerAt || plan.nextTriggerAt).toLocaleTimeString()}`);
+            + `下一轮不早于 ${new Date(plan.nextTriggerAt).toLocaleTimeString()}`);
         }
         const afterConfirmedOffPlan = planSmartOnAfterConfirmedOff(schedule, {
           now,

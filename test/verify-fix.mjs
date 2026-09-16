@@ -1992,6 +1992,27 @@ async function runTests() {
       && smartBody.includes("plan.reason !== 'smart-zero-duration'")
       && smartBody.includes('迟到边界未补开'),
     '9C-4: 边界评估未补开的 defer/skip 与迟到补开拒绝均写 ⚠️ smart-on-skipped 取证（30/30 哨兵除外），静默跳过不再零证据');
+  {
+    // 0.9.39：取证语句不得引用下方才声明的绑定。原写法把 fall-through 的
+    // `afterConfirmedOffPlan` 用在了它自己的声明之前（TDZ），而这段代码只在
+    // 「planner 拒绝」时执行——取证本身先抛 ReferenceError，整轮以 ❌ smart-step
+    // 收场且跳过 commitSmartAlarm（0.9.36 起潜伏，0.9.39 修复）。
+    const lateArrivalStart9C8 = smartBody.indexOf('// 0.9.36：迟到的边界开机补开');
+    const lateArrivalEnd9C8 = smartBody.indexOf(
+      'const afterConfirmedOffPlan = planSmartOnAfterConfirmedOff(schedule, {',
+      lateArrivalStart9C8
+    );
+    const lateArrivalBody9C8 = lateArrivalStart9C8 >= 0 && lateArrivalEnd9C8 > lateArrivalStart9C8
+      ? smartBody.slice(lateArrivalStart9C8, lateArrivalEnd9C8)
+      : '';
+    // 断言「不使用」而不是「不提及」：本段注释有意点名 afterConfirmedOffPlan 记录缺陷，
+    // 所以只拦成员访问（`afterConfirmedOffPlan.` / `?.`）——那才是 TDZ 引用。
+    assertPass(lateArrivalBody9C8.includes('迟到边界未补开')
+        && lateArrivalBody9C8.includes('下一轮不早于')
+        && lateArrivalBody9C8.includes('plan.nextTriggerAt')
+        && !/afterConfirmedOffPlan\s*\??\./.test(lateArrivalBody9C8),
+      '9C-8: 迟到补开取证只用本轮已知值（plan.nextTriggerAt），不再前向引用下方声明的 afterConfirmedOffPlan——拒绝路径必须能写出证据而不是自己抛错');
+  }
   const armFnStart9C5 = backgroundSource.indexOf('async function armPowerOffTimerEnsuringOn(');
   const armEnsureOnFailIdx = backgroundSource.indexOf("if (!toggleResult?.success) {", armFnStart9C5);
   const armFnEnd9C5 = backgroundSource.indexOf('----- 闹钟触发时执行 -----', armEnsureOnFailIdx);

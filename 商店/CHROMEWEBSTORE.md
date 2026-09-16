@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.38 |
+| 版本 | 0.9.39 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.38 更新说明
+## 0.9.39 更新说明
+
+### 中文
+
+修复一处内部取证日志的崩溃：当「迟到的开机补开」被调度规划器拒绝时——这也正是那条日志唯一存在的意义——日志本身会先报错，使整轮智能步骤以失败结束，且在下一次扩展重新加载前不再安排自动开关。现在该日志只使用当轮已知的计划值，拒绝原因会被正常记录，后续调度不再中断。
+
+### English
+
+Fixes a crash in an internal forensics log: when a late-boundary power-on re-open was refused by the planner — the only case that log exists to record — the log itself threw before it could be written, ending the whole smart step in failure and leaving the next automatic switch unscheduled until the extension was reloaded. The log now uses only values already known for the current cycle, so the refusal reason is recorded and subsequent scheduling continues.
+
+## Previous release notes
 
 ### 中文
 
@@ -392,12 +402,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.38.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.39.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.38.zip`。
+2. 上传 `releases/ac-ust-v0.9.39.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
