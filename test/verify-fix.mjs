@@ -1973,6 +1973,16 @@ async function runTests() {
   assertPass(backgroundSource.includes("appendDiagnosticLog('warn', 'toggle-state-first'")
       && backgroundSource.includes('toggleResult?.success && toggleResult?.popupUnconfirmed'),
     '9C-2: 状态优先成功在后台记 ⚠️ toggle-state-first 观察事件，不再计入故障');
+  assertPass(smartBody.includes("commitSmartAlarm(\n              lateWakePlan.nextTriggerAt,\n              'smart-on-late-arrival'")
+      && smartBody.includes('arrivedBoundaryAt > 0 && nextDecision?.valid === true')
+      && smartBody.includes('fuseTargetAt + SMART_MIN_OFF_MS')
+      && smartBody.includes('当前周期截止仍在未来即应补开'),
+    '9C-3: 闹钟即半点且决策为比例占空比时补开当前周期（迟到边界开机），锚点离格但 fuse 锚回网格并钳制最短停机——重启后热窗不再整段跳过（0.9.35 现场回归钉）');
+  assertPass(smartBody.includes("'smart-on-skipped'")
+      && smartBody.includes('半点边界评估未补开')
+      && smartBody.includes("plan.reason !== 'smart-zero-duration'")
+      && smartBody.includes('迟到边界未补开'),
+    '9C-4: 边界评估未补开的 defer/skip 与迟到补开拒绝均写 ⚠️ smart-on-skipped 取证（30/30 哨兵除外），静默跳过不再零证据');
   assertPass(countOccurrences(ensureBody, 'clickElementOnceInPageWorld(sw)') === 1,
     '9D: ensureACState 每轮只有一个 AC 开关点击调用点');
   assertPass(countOccurrences(pageConfirmSource, 'element.click();') === 1,

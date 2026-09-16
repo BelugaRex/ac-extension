@@ -3602,6 +3602,51 @@ async function runSmartStep(alarmContext = {}) {
         schedule.smartOnBoundaryAt = 0;
         schedule.smartOffSafetyTimerUsed = false;
         schedule.pageTimerError = '';
+        // 0.9.36：迟到的边界开机补开——闹钟本身就是半点边界（arrivedBoundaryAt，
+        // 冷启动/重启后 pre-boundary 评估缺席时发生）且决策为比例占空比时，按
+        // 阶段 131/135 既有设计补开当前周期（「:00/:30 是计算锚点而非唯一开机
+        // 时刻，当前周期截止仍在未来即应补开」），不再静默顺延到下一半点。
+        // 现场锚定（0.9.35，2026-09-16 电脑重启后）：10:55 保险丝关机，11:00 评估
+        // 算出 25/30（面板数据 10:55 为证）却把补开排到 11:30——热窗白丢一整段。
+        // 锚点公式沿用「离格补开锚回网格」不变量：plannedOnAt + on* 恰为下一半点；
+        // 同时钳制最短停机（fuseTargetAt + SMART_MIN_OFF_MS），防止与旧保险丝同刻。
+        if (arrivedBoundaryAt > 0 && nextDecision?.valid === true
+            && Number(nextDecision.onMinutes) > 0
+            && nextDecision.runThrough !== true) {
+          const lateWakePlannedOnAt = Math.max(
+            arrivedBoundaryAt
+              + (SMART_MODE.CYCLE_MINUTES - Number(nextDecision.onMinutes)) * 60000,
+            fuseTargetAt + SMART_MIN_OFF_MS,
+            now + 60000
+          );
+          const lateWakePlan = planSmartOnAfterConfirmedOff(schedule, {
+            now,
+            confirmedOffAt: now,
+            plannedOnAt: lateWakePlannedOnAt
+          });
+          if (lateWakePlan.kind !== 'refuse') {
+            applySmartPlanState(lateWakePlan);
+            schedule.smartPlannedOnAt = lateWakePlannedOnAt;
+            schedule.smartClockPlannedAt = lateWakePlannedOnAt;
+            schedule.smartOnBoundaryAt = 0;
+            // 证明状态不在本分支清理：fuseTargetAt ≤ now 时上方落穿支已清；
+            // fuseTargetAt 仍在未来时证明必须保留（旧保险丝引爆前它是角标/
+        // 读数「冷气运行中」的唯一依据），补开闹钟在 plannedOnAt（≥
+        // fuseTargetAt + 最短停机）才启动。
+            replaceSmartRetryState();
+            await commitSmartAlarm(
+              lateWakePlan.nextTriggerAt,
+              'smart-on-late-arrival'
+            );
+            return;
+          }
+          // 0.9.36 取证：迟到补开被 planner 拒绝时必须留痕（沿用延展失败
+          // 独立入档先例——下方 fall-through 会清掉可被清空的 schedule 字段）。
+          void appendDiagnosticLog('warn', 'smart-on-skipped',
+            `迟到边界未补开：planner 拒绝（${lateWakePlan.reason || '未知'}），`
+            + `锚点 ${new Date(arrivedBoundaryAt).toLocaleTimeString()}，`
+            + `顺延至 ${new Date(afterConfirmedOffPlan?.nextTriggerAt || plan.nextTriggerAt).toLocaleTimeString()}`);
+        }
         const afterConfirmedOffPlan = planSmartOnAfterConfirmedOff(schedule, {
           now,
           confirmedOffAt: now
@@ -3628,6 +3673,18 @@ async function runSmartStep(alarmContext = {}) {
       if (plan.kind === 'skip') {
         schedule.smartOnBoundaryAt = 0;
         clearPageTimerProofState();
+      }
+      // 0.9.36 取证：闹钟本身落在半点边界（应补开的时刻）却以 defer/skip 收场
+      // ——静默 fall-through 曾让「诊断全绿但整段热窗没开机」无从定位
+      //（0.9.35 现场：电脑重启后 11:00 开机被跳过且零证据）。30/30 哨兵
+      //（smart-zero-duration）是刻意的「本轮不运行」，不算跳过。
+      if ((plan.kind === 'defer' || plan.kind === 'skip')
+          && boundaryAt > 0 && boundaryAt <= now + 1500
+          && plan.reason !== 'smart-zero-duration') {
+        void appendDiagnosticLog('warn', 'smart-on-skipped',
+          `半点边界评估未补开：${plan.reason}（锚点 `
+          + `${new Date(boundaryAt).toLocaleTimeString()}，下一触发 `
+          + `${new Date(plan.nextTriggerAt).toLocaleTimeString()}）`);
       }
       applySmartPlanState(plan);
       if (!plan.phasePatch) setSmartNextAction('on');

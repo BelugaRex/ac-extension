@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.35 |
+| 版本 | 0.9.36 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.35 更新说明
+## 0.9.36 更新说明
+
+### 中文
+
+修复电脑重启后可能出现的一次性错过开机：重启后若某个半点边界的预评估缺席，下一次闹钟到来时（该闹钟本身落在半点上、且当前周期的关机截止仍在未来），扩展此前会把这次开机静默顺延到再下一个半点——炎热时段可能整段 30 分钟没有制冷，且诊断里不留任何痕迹。现在这种情况会按设计立即补开当前周期（补开锚点保持关机时间对齐半点网格，并遵守压缩机最短停机间隔）；若因安全余量不足无法补开，诊断会记一条 ⚠️ 说明原因，不再静默。
+
+### English
+
+Fixes a one-time missed power-on that could follow a computer reboot: if a pre-boundary evaluation was skipped after the restart, the next alarm (which lands exactly on a half-hour boundary, with the current cycle's power-off deadline still in the future) used to silently postpone the power-on to yet another half-hour — potentially leaving a hot period without cooling for a full 30 minutes, with no trace in the diagnostics. The current cycle is now opened immediately as designed (the re-open anchor keeps the page power-off timer aligned to the half-hour grid and honors the compressor minimum off-time); when it genuinely cannot be opened safely, a ⚠️ diagnostic entry explains why instead of failing silently.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,8 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 Power-on confirmation now treats the actual switch state as the source of truth, with the success toast as an auxiliary signal: if the "Execution succeeded" toast does not appear within 15 seconds (occasionally on slow servers), the extension no longer flags the whole power-on as failed — it waits for the UI to settle, reads back the actual switch state, and succeeds if the target state is already reached (logging a ⚠️ diagnostic entry for observability); only a genuinely unreached state falls through to the refresh-recovery and retry path.
-
-## Previous release notes
 
 ### 中文
 
@@ -366,12 +374,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.35.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.36.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.35.zip`。
+2. 上传 `releases/ac-ust-v0.9.36.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
