@@ -3436,6 +3436,12 @@ async function runSmartStep(alarmContext = {}) {
         // Number 化与 offMinutes 同构：绕过 sanitize 的写入可能把 onMinutes 落成
         // 字符串 "30"（2026-09-13 08:22 现场：打印 on=30/off=0 却判「实装非连转」，
         // 连转延展白白停机 5 分钟再补开）。
+        // 实装时长先快照：下方 await applySmartDurationsForBoundary 会把下一边界
+        // 决策写入 schedule.on/offMinutes，跳过原因若在 await 后取值，会把新决策的
+        // 30/0 套在旧周期头上，打出「实装非连转 on=30/off=0」的自相矛盾文案
+        // （2026-09-16 22:53 现场：实装为 25/5，打印却是 30/0）。
+        const implementedOnAtEvaluation = schedule.onMinutes;
+        const implementedOffAtEvaluation = schedule.offMinutes;
         const runThroughCycle = Number(schedule.onMinutes) === SMART_MODE.CYCLE_MINUTES
           && Number(schedule.offMinutes) === 0;
         const fuseTargetAt = Number(schedule.pageTimerTargetAt) || 0;
@@ -3464,7 +3470,7 @@ async function runSmartStep(alarmContext = {}) {
         // JSON.stringify 原样暴露类型：字符串 "30" 显示为 on="30"，数字显示为 on=30，
         // 现场日志不再自相矛盾（2026-09-13 08:22 同因）。
         let extendSkipReason = !runThroughCycle
-          ? `实装非连转 on=${JSON.stringify(schedule.onMinutes)}/off=${JSON.stringify(schedule.offMinutes)}`
+          ? `实装非连转 on=${JSON.stringify(implementedOnAtEvaluation)}/off=${JSON.stringify(implementedOffAtEvaluation)}`
           : arrivedBoundaryAt
             ? '闹钟即半点边界'
             : canExtendFuse
@@ -5130,6 +5136,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         recoverStuckTransientHomeTabs().catch(e => /* 不阻塞闹钟流程 */ {});
         // 标签收敛：清理兜底闹钟被节流推迟时积压的多余精确 home 标签。
         consolidateACTabs().catch(e => /* 不阻塞闹钟流程 */ {});
+        // 0.9.38 补确认：ensure-on defer 后 AC 实际已开而保险丝缺失时，提前补写。
+        healSmartOnMissingFuse().catch(e => /* 不阻塞闹钟流程 */ {});
       }
     } catch (e) {
       console.error('[AC扩展] 看门狗执行失败:', e);
@@ -5595,6 +5603,53 @@ async function recoverStuckTransientHomeTabs() {
   } catch (_) {
     // tabs.query 失败时静默跳过，不阻塞看门狗主流程。
   }
+}
+
+// 0.9.38 看门狗补确认：智能 ON 轮 defer（「本轮不重复点击，等待下一半点」）后，若
+// 切换实际已落页（AC ON）而页面保险丝缺失，按计划语义目标补写保险丝并清
+// pageTimerError——把「ON 无保险丝」窗口从 ≤30min（下一半点）收窄到 ≤5min（看门狗
+// 粒度）。触发指纹是 defer 路径写入的 pageTimerError 文本；任一前置条件不满足则
+// 静默退出，绝不盲写；写失败保持 defer 原状（下个看门狗/下一半点继续兜底）。
+async function healSmartOnMissingFuse() {
+  if (!isAutomationAllowed()) return;
+  if (!String(schedule.pageTimerError || '').startsWith('智能自动开启未确认')) return;
+  if (!schedule.smartMode?.enabled || schedule.smartState !== 'on') return;
+  const now = Date.now();
+  // 锚点兼容两类 defer：边界开机轮（smartOnBoundaryAt）与停机后离格补开轮
+  // （smartPlannedOnAt，2026-09-16 23:00 现场）。
+  const anchorAt = Number(schedule.smartPlannedOnAt)
+    || Number(schedule.smartOnBoundaryAt)
+    || 0;
+  if (!Number.isSafeInteger(anchorAt) || anchorAt <= 0 || anchorAt > now) return;
+  if (now - anchorAt >= SMART_MODE.CYCLE_MINUTES * 60000) return;
+  const onMinutes = Number(schedule.onMinutes);
+  if (!Number.isSafeInteger(onMinutes) || onMinutes <= 0) return;
+  const fuseTargetAt = anchorAt + onMinutes * 60000
+    + (onMinutes >= SMART_MODE.CYCLE_MINUTES ? RUNTHROUGH_FUSE_OVERRUN_MS : 0);
+  if (fuseTargetAt <= now) return;
+  const status = await getCurrentACStatus();
+  if (status?.isOn !== true) return;
+  const remainingMinutes = Math.max(1, Math.ceil((fuseTargetAt - now) / 60000));
+  const writeResult = await setPageTimer(remainingMinutes, {
+    retryOnFailure: false,
+    targetAt: fuseTargetAt,
+    deferVerification: false
+  });
+  if (!writeResult?.success) {
+    void appendDiagnosticLog('warn', 'smart-on-fuse-heal-failed', new Error(
+      writeResult?.error || '页面关机保险补写未确认'
+    ));
+    return;
+  }
+  schedule.pageTimerMinutes = writeResult.actualDelayMinutes || remainingMinutes;
+  schedule.pageTimerTargetAt = Number(writeResult.targetAt) || fuseTargetAt;
+  schedule.pageTimerError = '';
+  await persistSchedule('smart-on-fuse-healed', { syncFromLiveAlarm: false });
+  await updateBadge();
+  void appendDiagnosticLog('warn', 'smart-on-fuse-healed', new Error(
+    'AC 实际运行中而页面保险丝缺失（ensure-on defer），已按计划补写至 '
+    + new Date(schedule.pageTimerTargetAt).toLocaleTimeString()
+  ));
 }
 
 // ----- 原子分子：后台隐藏精确 home 页的唯一创建与回收入口 -----

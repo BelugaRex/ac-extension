@@ -1994,6 +1994,21 @@ async function runTests() {
       && armStateFirstBody.includes("appendDiagnosticLog('warn', 'toggle-state-first'")
       && armStateFirstBody.includes('切换链路报败但实际开关已达标'),
     '9C-5: arm 判死前按成功路径同口径轮询实际开关 45s——确认链报败但切换已落页即状态优先判成功并续走验证/补设（现场 12:00 快照回归钉）');
+  assertPass(backgroundSource.includes('const implementedOnAtEvaluation = schedule.onMinutes;')
+      && backgroundSource.includes('JSON.stringify(implementedOnAtEvaluation)')
+      && !backgroundSource.includes('JSON.stringify(schedule.onMinutes)'),
+    '9C-6: 延展跳过原因的实装时长在 await applySmartDurationsForBoundary 前快照——日志不再把新决策的 30/0 套在旧周期头上（现场 22:53 快照回归钉）');
+  const healFnIdx9C7 = backgroundSource.indexOf('async function healSmartOnMissingFuse()');
+  const healBody9C7 = healFnIdx9C7 > 0
+    ? backgroundSource.slice(healFnIdx9C7, backgroundSource.indexOf('// ----- 原子分子', healFnIdx9C7))
+    : '';
+  assertPass(healFnIdx9C7 > 0
+      && healBody9C7.includes("startsWith('智能自动开启未确认'")
+      && healBody9C7.includes('schedule.smartPlannedOnAt')
+      && healBody9C7.includes('status?.isOn !== true')
+      && healBody9C7.includes('smart-on-fuse-healed')
+      && backgroundSource.includes('healSmartOnMissingFuse().catch'),
+    '9C-7: ensure-on defer 后看门狗补确认——AC 实际 ON 且保险丝缺失时按计划锚点补写保险丝并清横幅，「ON 无保险丝」窗口从 ≤30min 收窄到 ≤5min（现场 23:00 快照回归钉）');
   assertPass(countOccurrences(ensureBody, 'clickElementOnceInPageWorld(sw)') === 1,
     '9D: ensureACState 每轮只有一个 AC 开关点击调用点');
   assertPass(countOccurrences(pageConfirmSource, 'element.click();') === 1,
@@ -5973,6 +5988,10 @@ return { reapplySmartSensitivityNow };`
       && popupSource.includes('const fuseIsAhead = armedFuseAt > Date.now();')
       && popupSource.includes("const countdownAction = fuseIsAhead ? 'off' : nextAction;"),
     'badge: 页面保险丝仍在未来时角标保持绿色并倒计时到停机时刻（popup 同源）');
+  assertPass(popupSource.includes('function renderCountdown(schedule, alarm, nextAction, controlAudit = null, overrideRemainingMs = 0)')
+      && popupSource.includes('const fuseOverrideMs = Number(overrideRemainingMs) || 0;')
+      && popupSource.includes("entry.source === 'smart-on-fuse-healed'"),
+    '14P: 头栏倒计时在保险丝在未来时指保险丝而非半点前评估闹钟；smart-on-fuse-healed 入 🔧 自愈图例（现场 20:28 快照回归钉）');
   // 用户口径（2026-09-11）：读数显示**触发更新的时刻**，不显示源观测时刻与延迟——
   // 后者会让用户困惑。观测时刻只存进 storage 供诊断/取证。
   assertPass(popupSource.includes('const fetchedAt = Number(weather?.fetchedAt) || 0;')

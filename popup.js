@@ -665,11 +665,17 @@ function updateCountdownDisplay(schedule, alarm, controlAudit = null) {
     : alarm;
 
   // 计算并渲染 hero 倒计时（提取自 updateCountdownDisplay，Fowler Extract Function）
-  renderCountdown(schedule, countdownAlarm, countdownAction, controlAudit);
+  renderCountdown(
+    schedule,
+    countdownAlarm,
+    countdownAction,
+    controlAudit,
+    fuseIsAhead ? armedFuseAt : 0
+  );
 }
 
 // 提取（Fowler Extract Function）：倒计时来源链（_nextBoundary → live alarm → alarmCreatedAt 推算）与 hero 渲染。
-function renderCountdown(schedule, alarm, nextAction, controlAudit = null) {
+function renderCountdown(schedule, alarm, nextAction, controlAudit = null, overrideRemainingMs = 0) {
   if (isAutomaticOnUnconfirmed(controlAudit)) {
     countdownNumber.style.display = 'none';
     countdownText.textContent = t('automaticOnUnconfirmed');
@@ -678,8 +684,14 @@ function renderCountdown(schedule, alarm, nextAction, controlAudit = null) {
 
   // 计算倒计时（v0.5.x 起只保留间隔模式）
   let remainingMs = 0;
+  const fuseOverrideMs = Number(overrideRemainingMs) || 0;
   const modeNextBoundaryAt = getPopupModeNextBoundaryAt(schedule);
-  if (modeNextBoundaryAt > 0) {
+  if (fuseOverrideMs > 0) {
+    // 保险丝仍在未来时它才是下一次真实状态变化（自动关机只走这条通道）；半点前的
+    // 连转评估闹钟不改 AC 状态，不能被头栏标成「自动关闭」指向评估时刻
+    // （2026-09-16 20:28 现场：fuse 20:35 却显示 1 分钟后自动关闭）。
+    remainingMs = fuseOverrideMs - Date.now();
+  } else if (modeNextBoundaryAt > 0) {
     remainingMs = modeNextBoundaryAt - Date.now();
   } else if (alarm?.scheduledTime) {
     remainingMs = alarm.scheduledTime - Date.now();
@@ -1366,7 +1378,8 @@ function appendRecentDiagnosticLogLines(lines, entries, nowMs = Date.now()) {
     const message = String(entry.message || '').slice(0, 300);
     // 自愈成功（如 heartbeat-alarm-repaired）是正常运维取证，不是故障：🔧 的含义由图例行解释，
     // 行内不再重复「自动修复」级别词——🔧+级别词双标注被作者指为冗余（0.9.22 现场反馈）。
-    const isSelfRepair = entry.source === 'heartbeat-alarm-repaired';
+    const isSelfRepair = entry.source === 'heartbeat-alarm-repaired'
+      || entry.source === 'smart-on-fuse-healed';
     const marker = isSelfRepair ? '🔧' : level === 'ERROR' ? '❌' : '⚠️';
     const tag = isSelfRepair ? `[${source}]` : `[${level}/${source}]`;
     lines.push(`${marker} ${time} ${tag} ${message}`);

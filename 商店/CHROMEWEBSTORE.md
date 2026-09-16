@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.37 |
+| 版本 | 0.9.38 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.37 更新说明
+## 0.9.38 更新说明
+
+### 中文
+
+三项打磨：一、若开机指令实际已生效但确认链路被坏页面打断，扩展此前会等到下个半点才恢复关机保险，现在看门狗会在 5 分钟内发现「空调在运行而保险丝缺失」并按计划补写，缩短无保护窗口；二、修复一条诊断日志的自相矛盾文案（把下一轮决策的时长套在当前周期上）；三、头栏倒计时在保险丝仍在未来时直接指向保险丝时刻，不再被半点前的内部评估闹钟误导成「N 分钟后自动关闭」。
+
+### English
+
+Three polish items: when a power-on command actually took effect but its confirmation chain was interrupted by a broken page, the extension used to wait until the next half-hour to restore the power-off fuse — a watchdog now detects "AC running without a fuse" within 5 minutes and re-arms it as planned; a self-contradictory diagnostic log line (printing the next cycle's durations over the current one) is fixed; and the header countdown now points at the power-off fuse while it is in the future, instead of being misled by the internal pre-boundary evaluation alarm.
+
+## Previous release notes
 
 ### 中文
 
@@ -382,12 +392,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.37.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.38.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.37.zip`。
+2. 上传 `releases/ac-ust-v0.9.38.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
