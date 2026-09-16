@@ -1990,7 +1990,9 @@ async function runTests() {
     ? backgroundSource.slice(armEnsureOnFailIdx, armFnEnd9C5)
     : '';
   assertPass(armEnsureOnFailIdx > 0
-      && armStateFirstBody.includes('const stateFirstDeadline = Date.now() + 45000;')
+      && armStateFirstBody.includes('pollACStatusUntilOn(')
+      && armStateFirstBody.includes('Date.now() + 45000')
+      && armStateFirstBody.includes('async function pollACStatusUntilOn')
       && armStateFirstBody.includes("appendDiagnosticLog('warn', 'toggle-state-first'")
       && armStateFirstBody.includes('切换链路报败但实际开关已达标'),
     '9C-5: arm 判死前按成功路径同口径轮询实际开关 45s——确认链报败但切换已落页即状态优先判成功并续走验证/补设（现场 12:00 快照回归钉）');

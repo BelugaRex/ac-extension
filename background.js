@@ -4855,12 +4855,10 @@ async function armPowerOffTimerEnsuringOn(
       // AC 实际已开、页面保险已布防（现场 12:04 快照：报「未确认」而页面显示运行中）。
       // 判死前按成功路径同口径轮询实际开关状态（45s，慢服务器下 15s 常常读不到 ON）：
       // 已达标 → ⚠️ toggle-state-first 观察事件后继续验证/补设；仍未达标 → 原失败 defer。
-      const stateFirstDeadline = Date.now() + 45000;
-      let stateFirstStatus = await getCurrentACStatus(controlTabId);
-      while (stateFirstStatus?.isOn !== true && Date.now() < stateFirstDeadline) {
-        await sleep(1500);
-        stateFirstStatus = await getCurrentACStatus(controlTabId);
-      }
+      const stateFirstStatus = await pollACStatusUntilOn(
+        controlTabId,
+        Date.now() + 45000
+      );
       if (stateFirstStatus?.isOn !== true) {
         return { success: false, failureStage: 'ensure-on', error: toggleResult?.error || '自动开启未确认', value, targetAt: fixedTargetAt, acIsOn: false, toggledOn };
       }
@@ -4871,12 +4869,7 @@ async function armPowerOffTimerEnsuringOn(
     }
     // 开机需要时间：点击后服务器/页面异步变 ON，且 BFCache 恢复重载可能刚完成。
     // 这里轮询确认直到 ON 或超时，而不是单次读取即判失败（否则会过早放弃并刷新）。
-    const confirmDeadline = Date.now() + 15000;
-    let after = await getCurrentACStatus(controlTabId);
-    while (after?.isOn !== true && Date.now() < confirmDeadline) {
-      await sleep(1500);
-      after = await getCurrentACStatus(controlTabId);
-    }
+    const after = await pollACStatusUntilOn(controlTabId, Date.now() + 15000);
     acIsOn = after?.isOn === true;
     if (!acIsOn) {
       return {
@@ -4924,12 +4917,11 @@ async function armPowerOffTimerEnsuringOn(
     // 45s：覆写失败后的补开机轮询与其它页面等待同口径——开机点击后页面会整页
     // 重载（Execution succeeded → 导航），慢服务器下 15s 常常读不到 ON
     // （2026-09-14 01:29、01:59 两例「重试开机仍未确认」）。
-    const recoveryDeadline = Date.now() + 45000;
-    let recoveryStatus = await getCurrentACStatus(controlTabId);
-    while (recoveryToggle?.success && recoveryStatus?.isOn !== true && Date.now() < recoveryDeadline) {
-      await sleep(1500);
-      recoveryStatus = await getCurrentACStatus(controlTabId);
-    }
+    const recoveryStatus = await pollACStatusUntilOn(
+      controlTabId,
+      Date.now() + 45000,
+      () => recoveryToggle?.success
+    );
     if (!recoveryToggle?.success || recoveryStatus?.isOn !== true) {
       return {
         success: false,
@@ -4987,6 +4979,18 @@ async function armPowerOffTimerEnsuringOn(
       await scheduleHiddenTabCleanup(controlTabId, 1);
     }
   }
+}
+
+// 提炼函数（重复代码 3.2 → Extract Function p.106）：「轮询 AC 开关直到 ON 或超时」
+// 在 arm 流程出现三次（点击后确认 / 状态优先兑底 / �覆写失败补开确认），第三处仅在
+// 前置条件上多一个 keepPolling 短路。deadline 由调用方计算，配合测试假时钟注入。
+async function pollACStatusUntilOn(controlTabId, deadline, keepPolling = () => true) {
+  let status = await getCurrentACStatus(controlTabId);
+  while (status?.isOn !== true && keepPolling() && Date.now() < deadline) {
+    await sleep(1500);
+    status = await getCurrentACStatus(controlTabId);
+  }
+  return status;
 }
 
 // ----- 闹钟触发时执行 -----
