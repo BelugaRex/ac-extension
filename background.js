@@ -3081,6 +3081,100 @@ async function clearBadge() {
   await chrome.action.setTitle({ title: t('badgeDefault') });
 }
 
+// 提取（Fowler Extract Function）：连转周期延续处置。消费下一边界决策后，仍超触发线
+// 则把保险丝推到下一边界（压缩机不停机）；需求回落则让保险丝照常引爆（服务器关机），
+// 再按新时长在离格锚点补开，占空比无损。语义目标（闹钟位置）与写进页面的保险丝必须
+// 分开，逻辑与现场依据见函数内注释。
+// 返回 { handled: true }：本轮已接管，调用方必须立即 return。
+// 返回 { handled: false, skipReason }：未接管，调用方继续落穿支，并在「连转未延续」
+// 取证里带上 skipReason（空串表示无额外原因）。
+async function continueRunThroughCycle({
+  plan,
+  now,
+  nextDecision,
+  automationRevision
+}) {
+  const nextBoundaryAt = plan.nextTriggerAt;
+  if (nextDecision?.runThrough === true) {
+    // 语义目标（= 下一次判断时刻）与写进页面的保险丝必须分开：
+    // 语义目标决定闹钟位置（保持半点对齐），保险丝多带 RUNTHROUGH_FUSE_OVERRUN_MS，
+    // 这样下一轮半点评估仍有充足余量覆写。若保险丝不加过冲，延展一次后几何就
+    // 退回「保险丝 == 判断时刻」，40 秒窗口原样回来。
+    const continuedSemanticTargetAt =
+      nextBoundaryAt + SMART_MODE.CYCLE_MINUTES * 60000;
+    const continuedTargetAt =
+      continuedSemanticTargetAt + RUNTHROUGH_FUSE_OVERRUN_MS;
+    const timerMinutes = Math.max(
+      1,
+      Math.ceil((continuedTargetAt - now) / 60000)
+    );
+    const armResult = await armPowerOffTimerEnsuringOn(timerMinutes, {
+      targetAt: continuedTargetAt,
+      automationRevision,
+      automationMode: 'smart',
+      requireAutomationAllowed: true
+    });
+    if (armResult?.success) {
+      schedule.pageTimerMinutes =
+        armResult.actualDelayMinutes || timerMinutes;
+      schedule.pageTimerTargetAt = armResult.targetAt;
+      schedule.pageTimerError = '';
+      schedule.pageTimerRetryAt = 0;
+      schedule.pageTimerRetryMinutes = 0;
+      schedule.smartOnBoundaryAt = nextBoundaryAt;
+      schedule.smartPlannedOnAt = 0;
+      // 延展出的下一边界同样实装整周期 ON（duty=1），如实喂入，
+      // 让稳态估计在连转期间钉在满占空比；随下方 persist 搭车持久化。
+      recordSmartEquivalentOn(schedule.onMinutes);
+      await chrome.alarms.clear('ac-page-timer-retry');
+      await persistSchedule('smart-runthrough-continue', {
+        syncFromLiveAlarm: false
+      });
+      setSmartNextAction('off');
+      await commitSmartAlarm(
+        continuedSemanticTargetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS,
+        'smart-runthrough-continue'
+      );
+      // 显示复核：隐藏页确认保险丝写入后，刷新 pinned 页面同步 picker 显示
+      void syncPinnedPageAfterRunthroughExtend();
+      return { handled: true };
+    }
+    // 保险丝改写失败：原保险丝照常引爆（服务器关机），交给调用方「尽快补开」。
+    // 失败原因立即独立入档：调用方 reopen 的 clearPageTimerProofState 会清掉
+    // schedule.pageTimerError，这条日志是现场唯一的写入失败证据。
+    void appendDiagnosticLog('warn', 'smart-runthrough-extend-arm-failed',
+      `覆写未确认 stage=${armResult?.failureStage || 'unknown'}：`
+      + `${armResult?.error || '未知错误'}`);
+    schedule.smartPlannedOnAt = 0;
+    return { handled: false, skipReason: '保险丝覆写未确认' };
+  }
+  if (nextDecision?.valid === true && Number(nextDecision.onMinutes) > 0) {
+    const plannedOnAt = nextBoundaryAt
+      + (SMART_MODE.CYCLE_MINUTES - Number(nextDecision.onMinutes))
+      * 60000;
+    const afterConfirmedOffPlan = planSmartOnAfterConfirmedOff(
+      schedule,
+      { now, confirmedOffAt: now, plannedOnAt }
+    );
+    if (afterConfirmedOffPlan.kind !== 'refuse') {
+      // 离格补开：不 align 回半点网格，闹钟与分类器都认 smartPlannedOnAt。
+      applySmartPlanState(afterConfirmedOffPlan);
+      schedule.smartPlannedOnAt = plannedOnAt;
+      schedule.smartClockPlannedAt = plannedOnAt;
+      schedule.smartOnBoundaryAt = 0;
+      clearPageTimerProofState();
+      replaceSmartRetryState();
+      await commitSmartAlarm(
+        afterConfirmedOffPlan.nextTriggerAt,
+        'smart-on-boundary'
+      );
+      return { handled: true };
+    }
+  }
+  schedule.smartPlannedOnAt = 0;
+  return { handled: false, skipReason: '' };
+}
+
 async function runSmartStep(alarmContext = {}) {
   if (!isAutomationAllowed() || !isSmartAutomationEnabled()) return;
   if (isCurrentSmartStepRunning()) {
@@ -3477,85 +3571,17 @@ async function runSmartStep(alarmContext = {}) {
               ? ''
               : '保险丝余量不足';
         if (runThroughCycle && canExtendFuse && !arrivedBoundaryAt) {
-          const nextBoundaryAt = plan.nextTriggerAt;
-          if (nextDecision?.runThrough === true) {
-            // 语义目标（= 下一次判断时刻）与写进页面的保险丝必须分开：
-            // 语义目标决定闹钟位置（保持半点对齐），保险丝多带 RUNTHROUGH_FUSE_OVERRUN_MS，
-            // 这样下一轮半点评估仍有充足余量覆写。若保险丝不加过冲，延展一次后几何就
-            // 退回「保险丝 == 判断时刻」，40 秒窗口原样回来。
-            const continuedSemanticTargetAt =
-              nextBoundaryAt + SMART_MODE.CYCLE_MINUTES * 60000;
-            const continuedTargetAt =
-              continuedSemanticTargetAt + RUNTHROUGH_FUSE_OVERRUN_MS;
-            const timerMinutes = Math.max(
-              1,
-              Math.ceil((continuedTargetAt - now) / 60000)
-            );
-            const armResult = await armPowerOffTimerEnsuringOn(timerMinutes, {
-              targetAt: continuedTargetAt,
-              automationRevision,
-              automationMode: 'smart',
-              requireAutomationAllowed: true
-            });
-            if (armResult?.success) {
-              schedule.pageTimerMinutes =
-                armResult.actualDelayMinutes || timerMinutes;
-              schedule.pageTimerTargetAt = armResult.targetAt;
-              schedule.pageTimerError = '';
-              schedule.pageTimerRetryAt = 0;
-              schedule.pageTimerRetryMinutes = 0;
-              schedule.smartOnBoundaryAt = nextBoundaryAt;
-              schedule.smartPlannedOnAt = 0;
-              // 延展出的下一边界同样实装整周期 ON（duty=1），如实喂入，
-              // 让稳态估计在连转期间钉在满占空比；随下方 persist 搭车持久化。
-              recordSmartEquivalentOn(schedule.onMinutes);
-              await chrome.alarms.clear('ac-page-timer-retry');
-              await persistSchedule('smart-runthrough-continue', {
-                syncFromLiveAlarm: false
-              });
-              setSmartNextAction('off');
-              await commitSmartAlarm(
-                continuedSemanticTargetAt - PAGE_TIMER_RUNTHROUGH_LEAD_MS,
-                'smart-runthrough-continue'
-              );
-              // 显示复核：隐藏页确认保险丝写入后，刷新 pinned 页面同步 picker 显示
-              void syncPinnedPageAfterRunthroughExtend();
-              return;
-            }
-            // 保险丝改写失败：原保险丝照常引爆（服务器关机），交给下方「尽快补开」。
-            // 失败原因立即独立入档：下方 reopen 的 clearPageTimerProofState 会清掉
-            // schedule.pageTimerError，这条日志是现场唯一的写入失败证据。
-            extendSkipReason = '保险丝覆写未确认';
-            void appendDiagnosticLog('warn', 'smart-runthrough-extend-arm-failed',
-              `覆写未确认 stage=${armResult?.failureStage || 'unknown'}：`
-              + `${armResult?.error || '未知错误'}`);
-          } else if (
-            nextDecision?.valid === true
-            && Number(nextDecision.onMinutes) > 0
-          ) {
-            const plannedOnAt = nextBoundaryAt
-              + (SMART_MODE.CYCLE_MINUTES - Number(nextDecision.onMinutes))
-              * 60000;
-            const afterConfirmedOffPlan = planSmartOnAfterConfirmedOff(
-              schedule,
-              { now, confirmedOffAt: now, plannedOnAt }
-            );
-            if (afterConfirmedOffPlan.kind !== 'refuse') {
-              // 离格补开：不 align 回半点网格，闹钟与分类器都认 smartPlannedOnAt。
-              applySmartPlanState(afterConfirmedOffPlan);
-              schedule.smartPlannedOnAt = plannedOnAt;
-              schedule.smartClockPlannedAt = plannedOnAt;
-              schedule.smartOnBoundaryAt = 0;
-              clearPageTimerProofState();
-              replaceSmartRetryState();
-              await commitSmartAlarm(
-                afterConfirmedOffPlan.nextTriggerAt,
-                'smart-on-boundary'
-              );
-              return;
-            }
+          const continuation = await continueRunThroughCycle({
+            plan,
+            now,
+            nextDecision,
+            automationRevision
+          });
+          if (continuation.handled) return;
+          // 覆写未确认时带上真实原因，供下方「连转未延续」取证使用。
+          if (continuation.skipReason) {
+            extendSkipReason = continuation.skipReason;
           }
-          schedule.smartPlannedOnAt = 0;
         }
         // 决策要求整周期连转，但旧保险丝已经延展不了（跨档切到连转 / 目标边界已到 /
         // 晚唤醒 / 延展尝试失败）：按压缩机最短停机尽快补开，而不是顺延到再下一个半点。

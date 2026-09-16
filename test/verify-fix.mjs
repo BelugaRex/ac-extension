@@ -1911,6 +1911,15 @@ async function runTests() {
     '\nasync function runPwmStep()',
     'runSmartStep'
   );
+  // 提取（Fowler Extract Function）后的重指向：连转延续整段已搬出 runSmartStep，
+  // 「Smart 路径只有两处 arm 调用」的计数必须把新函数体一并纳入，否则提炼本身会让
+  // 断言从 2 掉到 1。这不是放宽：两处调用仍是 on-window 与延展延续，一个不少。
+  const runThroughContinuationBody = extractSourceSection(
+    backgroundSource,
+    'async function continueRunThroughCycle({',
+    '\nasync function runSmartStep(',
+    'continueRunThroughCycle'
+  );
   const pwmBody = extractSourceSection(
     backgroundSource,
     'async function runPwmStep()',
@@ -2172,7 +2181,7 @@ async function runTests() {
       && !smartBody.includes('await setPageTimer(1, {')
       && smartBody.includes('smart-on-verify-failed-defer')
       && smartBody.includes('nextSmartHalfHourBoundary(now)')
-      && countOccurrences(smartBody, "armPowerOffTimerEnsuringOn(") === 2
+      && countOccurrences(smartBody + runThroughContinuationBody, "armPowerOffTimerEnsuringOn(") === 2
       && countOccurrences(smartBody, "toggleAC('on', {") === 0
       && !smartBody.includes("toggleAC('off')")
       && !smartBody.includes('for (let retry')
@@ -2193,6 +2202,12 @@ async function runTests() {
       && !smartBody.includes('pwmRetry')
       && !smartBody.includes('ac-pwm'),
     '9H-4: Smart body 不含 PWM step/recovery/retry/alarm 分子');
+  assertPass(smartBody.includes('await continueRunThroughCycle({')
+      && runThroughContinuationBody.includes("'smart-runthrough-continue'")
+      && runThroughContinuationBody.includes('return { handled: true };')
+      && runThroughContinuationBody.includes("'smart-runthrough-extend-arm-failed'")
+      && !runThroughContinuationBody.includes('ac-pwm'),
+    '9H-9: 连转周期延续处置已提炼为 continueRunThroughCycle（finish 分支只留调用与取证），handled 判定承接原 return，且仍不掺 PWM 分子');
   assertPass(!pwmBody.includes('runSmartStep')
       && !pwmBody.includes('planSmart')
       && !pwmBody.includes('smartRetry')
