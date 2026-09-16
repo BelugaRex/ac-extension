@@ -4844,7 +4844,24 @@ async function armPowerOffTimerEnsuringOn(
     }
     toggledOn = true;
     if (!toggleResult?.success) {
-      return { success: false, failureStage: 'ensure-on', error: toggleResult?.error || '自动开启未确认', value, targetAt: fixedTargetAt, acIsOn: false, toggledOn };
+      // 0.9.37 状态优先兜底（2026-09-16 12:00 现场驱动）：BFCache 冻结打断消息通道、
+      // 恢复链刷新重试后成功弹窗仍超时，整条确认链报败——但切换指令往往已落页，
+      // AC 实际已开、页面保险已布防（现场 12:04 快照：报「未确认」而页面显示运行中）。
+      // 判死前按成功路径同口径轮询实际开关状态（45s，慢服务器下 15s 常常读不到 ON）：
+      // 已达标 → ⚠️ toggle-state-first 观察事件后继续验证/补设；仍未达标 → 原失败 defer。
+      const stateFirstDeadline = Date.now() + 45000;
+      let stateFirstStatus = await getCurrentACStatus(controlTabId);
+      while (stateFirstStatus?.isOn !== true && Date.now() < stateFirstDeadline) {
+        await sleep(1500);
+        stateFirstStatus = await getCurrentACStatus(controlTabId);
+      }
+      if (stateFirstStatus?.isOn !== true) {
+        return { success: false, failureStage: 'ensure-on', error: toggleResult?.error || '自动开启未确认', value, targetAt: fixedTargetAt, acIsOn: false, toggledOn };
+      }
+      acIsOn = true;
+      void appendDiagnosticLog('warn', 'toggle-state-first', new Error(
+        '切换链路报败但实际开关已达标，按状态优先判成功（BFCache/慢服务器兜底）'
+      ));
     }
     // 开机需要时间：点击后服务器/页面异步变 ON，且 BFCache 恢复重载可能刚完成。
     // 这里轮询确认直到 ON 或超时，而不是单次读取即判失败（否则会过早放弃并刷新）。

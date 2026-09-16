@@ -15,9 +15,14 @@ export async function runBackgroundArmCases(assertPass) {
   // arm 内部经统一原子 scheduleHiddenTabCleanup 挂回收闹钟，切片须拼入其真源码。
   const hiddenTabCleanupSource = section('function scheduleHiddenTabCleanup(tabId', 'function clearHiddenTabCleanupAlarm');
   const fixedTargetAt = Math.ceil((Date.now() + 600000) / 60000) * 60000;
-  const makeHarness = ({ supplement = false, failOn = false, throwOn = false, missingId = false } = {}) => {
+  const makeHarness = ({ supplement = false, failOn = false, throwOn = false, missingId = false,
+    recoversAfterFailure = false } = {}) => {
     const calls = [];
+    const logs = [];
     let on = false;
+    // 假时钟：arm 内 sleep(ms) 推进 fakeNow，Date.now() 读 fakeNow——兜底轮询等真实
+    // 45s 的路径在测试里瞬时走完，不拖慢套件。
+    let fakeNow = Date.now();
     const proof = { success: true, value: '12:10', acIsOn: true };
     const toggle = async (action, options) => {
       calls.push(['on', action, options]);
@@ -25,11 +30,13 @@ export async function runBackgroundArmCases(assertPass) {
       assert.equal(options.notAfterAt, fixedTargetAt);
       assert.equal(calls.some(c => c[0] === 'cleanup'), false, 'must retain tab while ON is pending');
       if (throwOn) throw new Error('transport failed');
-      on = !failOn;
-      return { success: on, error: on ? '' : 'Execution succeeded not observed' };
+      // recoversAfterFailure：回执丢失（BFCache/慢服务器）但点击已落页——
+      // toggle 应答失败，而后续状态读取已是 ON。
+      on = !failOn || recoversAfterFailure;
+      return { success: !failOn, error: !failOn ? '' : 'Execution succeeded not observed' };
     };
     const arm = new Function('setPageTimer', 'getCurrentACStatus', 'toggleAC',
-      'verifyPageTimerPersistence', 'sleep', 'chrome',
+      'verifyPageTimerPersistence', 'sleep', 'chrome', 'appendDiagnosticLog', 'Date',
       `${hiddenTabCleanupSource}; ${armSource}; return armPowerOffTimerEnsuringOn;`
     )(
       async (minutes, options) => {
@@ -49,10 +56,12 @@ export async function runBackgroundArmCases(assertPass) {
         calls.push(['verify']);
         return supplement ? { success: false, acIsOn: true } : proof;
       },
-      async () => {},
-      { alarms: { create: async (name, options) => { calls.push(['cleanup', name, options]); } } }
+      async ms => { fakeNow += ms; },
+      { alarms: { create: async (name, options) => { calls.push(['cleanup', name, options]); } } },
+      (level, event) => { logs.push([level, event]); },
+      { now: () => fakeNow }
     );
-    return { arm, calls, toggle, proof };
+    return { arm, calls, toggle, proof, logs };
   };
 
   for (const useHook of [false, true]) {
@@ -78,6 +87,18 @@ export async function runBackgroundArmCases(assertPass) {
     && failed.calls.filter(c => c[0] === 'on').length === 1
     && !failed.calls.some(c => c[0] === 'verify') && failed.calls.at(-1)[0] === 'cleanup',
   'background arm: unconfirmed ON does not verify, retry a click, or leak its tab');
+
+  // 9C-5（0.9.37）：确认链报败（BFCache/慢服务器）但点击已落页——判死前的状态优先
+  // 兜底轮询确认 ON 后续走验证/补设，全程仍只点击一次（不重复点击），并记 ⚠️
+  // toggle-state-first 观察事件；状态始终未达标时仍按原 ensure-on 失败 defer。
+  const stateFirst = makeHarness({ failOn: true, recoversAfterFailure: true });
+  const stateFirstResult = await stateFirst.arm(10);
+  assertPass(stateFirstResult.success && stateFirstResult.acIsOn && stateFirstResult.toggledOn
+    && stateFirst.calls.filter(c => c[0] === 'on').length === 1
+    && stateFirst.calls.some(c => c[0] === 'verify')
+    && stateFirst.logs.some(l => l[0] === 'warn' && l[1] === 'toggle-state-first')
+    && stateFirst.calls.at(-1)[0] === 'cleanup',
+  'background arm: ack lost but click landed (BFCache) → state-first poll confirms ON and completes the round with a single click');
 
   const thrown = makeHarness({ throwOn: true });
   await assert.rejects(() => thrown.arm(10), /transport failed/);

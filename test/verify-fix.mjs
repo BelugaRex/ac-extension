@@ -1983,6 +1983,17 @@ async function runTests() {
       && smartBody.includes("plan.reason !== 'smart-zero-duration'")
       && smartBody.includes('迟到边界未补开'),
     '9C-4: 边界评估未补开的 defer/skip 与迟到补开拒绝均写 ⚠️ smart-on-skipped 取证（30/30 哨兵除外），静默跳过不再零证据');
+  const armFnStart9C5 = backgroundSource.indexOf('async function armPowerOffTimerEnsuringOn(');
+  const armEnsureOnFailIdx = backgroundSource.indexOf("if (!toggleResult?.success) {", armFnStart9C5);
+  const armFnEnd9C5 = backgroundSource.indexOf('----- 闹钟触发时执行 -----', armEnsureOnFailIdx);
+  const armStateFirstBody = armEnsureOnFailIdx > 0 && armFnEnd9C5 > armEnsureOnFailIdx
+    ? backgroundSource.slice(armEnsureOnFailIdx, armFnEnd9C5)
+    : '';
+  assertPass(armEnsureOnFailIdx > 0
+      && armStateFirstBody.includes('const stateFirstDeadline = Date.now() + 45000;')
+      && armStateFirstBody.includes("appendDiagnosticLog('warn', 'toggle-state-first'")
+      && armStateFirstBody.includes('切换链路报败但实际开关已达标'),
+    '9C-5: arm 判死前按成功路径同口径轮询实际开关 45s——确认链报败但切换已落页即状态优先判成功并续走验证/补设（现场 12:00 快照回归钉）');
   assertPass(countOccurrences(ensureBody, 'clickElementOnceInPageWorld(sw)') === 1,
     '9D: ensureACState 每轮只有一个 AC 开关点击调用点');
   assertPass(countOccurrences(pageConfirmSource, 'element.click();') === 1,

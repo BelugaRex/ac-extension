@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.36 |
+| 版本 | 0.9.37 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.36 更新说明
+## 0.9.37 更新说明
+
+### 中文
+
+修复一类被误报的开机失败：当冷气标签页被浏览器冻结（back/forward cache）或学校服务器响应缓慢时，开机指令往往已经生效，但扩展拿不到「Execution succeeded」成功回执，整轮开机被误报成「未确认」并推迟到下一个半点。现在确认链报败时会直接读回实际开关状态（最长 45 秒窗口）：已开机即按实际状态判成功并照常布防关机保险，只有确实未开机才走原推迟流程；诊断记一条 ⚠️ 供观察，不再产生虚假故障。
+
+### English
+
+Fixes a class of falsely reported power-on failures: when the AC tab is frozen by the browser (back/forward cache) or the school server responds slowly, the power-on command has usually already taken effect, but the extension never receives the "Execution succeeded" toast and the whole round is misreported as "unconfirmed" and postponed to the next half-hour. When the confirmation chain reports failure, the extension now reads back the actual switch state (up to a 45-second window): if the AC is on, the round succeeds based on the actual state and the power-off fuse is armed as usual; only a genuinely unreached state falls through to the original defer path, with a ⚠️ diagnostic entry for observability instead of a false failure.
+
+## Previous release notes
 
 ### 中文
 
@@ -32,8 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 Fixes a one-time missed power-on that could follow a computer reboot: if a pre-boundary evaluation was skipped after the restart, the next alarm (which lands exactly on a half-hour boundary, with the current cycle's power-off deadline still in the future) used to silently postpone the power-on to yet another half-hour — potentially leaving a hot period without cooling for a full 30 minutes, with no trace in the diagnostics. The current cycle is now opened immediately as designed (the re-open anchor keeps the page power-off timer aligned to the half-hour grid and honors the compressor minimum off-time); when it genuinely cannot be opened safely, a ⚠️ diagnostic entry explains why instead of failing silently.
-
-## Previous release notes
 
 ### 中文
 
@@ -374,12 +382,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.36.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.37.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.36.zip`。
+2. 上传 `releases/ac-ust-v0.9.37.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
