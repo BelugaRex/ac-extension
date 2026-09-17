@@ -3088,11 +3088,15 @@ async function clearBadge() {
 // 返回 { handled: true }：本轮已接管，调用方必须立即 return。
 // 返回 { handled: false, skipReason }：未接管，调用方继续落穿支，并在「连转未延续」
 // 取证里带上 skipReason（空串表示无额外原因）。
+// commitSmartAlarm 由调用方注入：它是 runSmartStep 的闭包函数（绑定本轮
+// automationRevision），0.9.39 提取本函数时体内两处调用被搬出闭包作用域，现场首次
+// 走连转延续成功路径即抛 `commitSmartAlarm is not defined`（0.9.40 修复，钉 9C-9）。
 async function continueRunThroughCycle({
   plan,
   now,
   nextDecision,
-  automationRevision
+  automationRevision,
+  commitSmartAlarm
 }) {
   const nextBoundaryAt = plan.nextTriggerAt;
   if (nextDecision?.runThrough === true) {
@@ -3575,7 +3579,8 @@ async function runSmartStep(alarmContext = {}) {
             plan,
             now,
             nextDecision,
-            automationRevision
+            automationRevision,
+            commitSmartAlarm
           });
           if (continuation.handled) return;
           // 覆写未确认时带上真实原因，供下方「连转未延续」取证使用。

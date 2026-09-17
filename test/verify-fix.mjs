@@ -329,9 +329,9 @@ async function runTests() {
     observations: [{ t: rtNight, c: 30 }], nowMs: rtNight
   });
   assertPass(smartDefault.valid === true && smartDefault.runThrough !== true
-      && Math.abs(smartDefault.tRaw - 25.69) < 0.02
-      && smartDefault.onMinutes === 25 && smartDefault.offMinutes === 5,
-    'smart: 默认场景 T_in=30 → 体感 35.8 → 需求 25.7 → 25/5（档位5 K=1.0，零点 23°C）');
+      && Math.abs(smartDefault.tRaw - 21.69) < 0.02
+      && smartDefault.onMinutes === 22 && smartDefault.offMinutes === 8,
+    'smart: 默认场景 T_in=30 → 体感 35.8 → 需求 21.7 → 22/8（档位5 K=1.0，零点 25°C）');
 
   const smartPrecise = smartMode.computeSmartOnMinutes({
     sensitivity: 10,
@@ -340,10 +340,10 @@ async function runTests() {
     nowMs: rtNight
   });
   assertPass(smartPrecise.valid === true
-      && Math.abs(smartPrecise.tRaw - 23.53) < 0.02
+      && Math.abs(smartPrecise.tRaw - 17.53) < 0.02
       && !Number.isInteger(smartPrecise.tRaw)
-      && smartPrecise.onMinutes === 24
-      && smartPrecise.offMinutes === 6,
+      && smartPrecise.onMinutes === 18
+      && smartPrecise.offMinutes === 12,
     'smart: K/T_in/tRaw 保留浮点，仅最终 onMinutes 量化供显示与控制');
 
   const legacyPrecipitationOverrides = [
@@ -400,13 +400,13 @@ async function runTests() {
     'smart: 开启上限截断 25，30 分钟周期至少保留 5 分钟关闭窗口');
   assertPass(smartMode.clampAndRoundOnMinutes(-5) === 0, 'smart: 下限截断 0');
 
-  // 冷天 → 体感 23.8 仅略高于零点 23，需求 1.7 落入压缩机死区 → 不开启
+  // 冷天 → 体感 23.8 低于零点 25，需求 −2.3（负需求语义）→ 不开启
   const smartCold = smartMode.computeSmartOnMinutes({
     sensitivity: 5, temperature: 18,
     observations: [{ t: rtNight, c: 18 }], nowMs: rtNight
   });
   assertPass(smartCold.valid === true && smartCold.onMinutes === 0,
-    'smart: 冷天 T_in=18 体感 23.8 → 需求 1.7 落入压缩机死区 → 不开启');
+    'smart: 冷天 T_in=18 体感 23.8 → 需求 −2.3（负需求）→ 不开启');
 
   // 极热 + 满灵敏度 → 连轴转 30/0（建议超 26 分钟则整周期开启）
   const smartHot = smartMode.computeSmartOnMinutes({
@@ -417,10 +417,10 @@ async function runTests() {
       && smartHot.onMinutes === 30 && smartHot.offMinutes === 0,
     'smart: 极热满灵敏度 → 连轴转 30/0，顺延到下一半点重估');
 
-  // 需求折算落在 [25.5, 26.5) → 仍 25/5，不误入连轴转（T_in = 25.8 → tRaw 25.93）
+  // 需求折算落在 [25.5, 26.5) → 仍 25/5，不误入连轴转（T_in = 27.8 → tRaw 25.93）
   const smartHotEdge = smartMode.computeSmartOnMinutes({
-    sensitivity: 10, temperature: 25.8,
-    observations: [{ t: rtNight, c: 25.8 }], nowMs: rtNight
+    sensitivity: 10, temperature: 27.8,
+    observations: [{ t: rtNight, c: 27.8 }], nowMs: rtNight
   });
   assertPass(smartHotEdge.runThrough !== true
       && smartHotEdge.onMinutes === 25 && smartHotEdge.offMinutes === 5,
@@ -428,38 +428,38 @@ async function runTests() {
 
   // 需求折算 27 → 超过 26 → 整周期连转（tRaw ≥ 26.5 才 30/0 的上侧边界）
   const smartHotEdge26 = smartMode.computeSmartOnMinutes({
-    sensitivity: 10, temperature: 26,
-    observations: [{ t: rtNight, c: 26 }], nowMs: rtNight
+    sensitivity: 10, temperature: 28,
+    observations: [{ t: rtNight, c: 28 }], nowMs: rtNight
   });
   assertPass(smartHotEdge26.runThrough === true
       && smartHotEdge26.onMinutes === 30 && smartHotEdge26.offMinutes === 0,
     'smart: 需求折算 27 → 超过 26 → 整周期连轴转');
 
-  // EWMA 序列 + 满灵敏度 → 需求 53.2 → 连轴转（观测序列整体 +4°C 抬升 T_in）
+  // EWMA 序列 + 满灵敏度 → 需求 47.2 → 连轴转（观测序列整体 +4°C 抬升 T_in）
   const smartRunThroughEwma = smartMode.computeSmartOnMinutes({
     sensitivity: 10, temperature: 34.4,
     observations: rtObservations.map(o => ({ t: o.t, c: o.c + 4 })), nowMs: rtNight
   });
   assertPass(smartRunThroughEwma.runThrough === true
-      && Math.abs(smartRunThroughEwma.tRaw - 53.18) < 0.05
+      && Math.abs(smartRunThroughEwma.tRaw - 47.18) < 0.05
       && smartRunThroughEwma.onMinutes === 30 && smartRunThroughEwma.offMinutes === 0,
-    'runThrough: EWMA 序列 + 满灵敏度需求 53.2 → 整周期连转');
+    'runThrough: EWMA 序列 + 满灵敏度需求 47.2 → 整周期连转');
 
-  // 湿度阶梯：同温同档，露点决定是否连轴转（零点 23 湿热侧仍可达连转）
+  // 湿度阶梯：同温同档，露点决定是否连轴转（零点 25 湿热侧仍可达连转）
   const hotHumidS7 = smartMode.computeSmartOnMinutes({
     sensitivity: 7, temperature: 29,
     observations: [{ t: rtNight, c: 29 }], nowMs: rtNight, dewPointC: 26
   });
   assertPass(hotHumidS7.valid === true && hotHumidS7.runThrough === true
       && hotHumidS7.onMinutes === 30 && hotHumidS7.offMinutes === 0,
-    'hotNight: 湿热（露点 26）29°C 7 档 → 需求 31.4 → 连轴转 30/0');
+    'hotNight: 湿热（露点 26）29°C 7 档 → 需求 26.6 → 连轴转 30/0');
   const hotDryS7 = smartMode.computeSmartOnMinutes({
     sensitivity: 7, temperature: 29,
     observations: [{ t: rtNight, c: 29 }], nowMs: rtNight, dewPointC: 18
   });
   assertPass(hotDryS7.runThrough !== true
-      && hotDryS7.onMinutes === 21 && hotDryS7.offMinutes === 9,
-    'hotNight: 干热（露点 18）29°C 7 档 → 21/9（湿度降低需求）');
+      && hotDryS7.onMinutes === 16 && hotDryS7.offMinutes === 14,
+    'hotNight: 干热（露点 18）29°C 7 档 → 16/14（湿度降低需求）');
   // 热夜线以下：湿度仍影响时长（同温不同露点）
   const belowLineHumid = smartMode.computeSmartOnMinutes({
     sensitivity: 5, temperature: 26.5,
@@ -470,9 +470,9 @@ async function runTests() {
     observations: [{ t: rtNight, c: 26.5 }], nowMs: rtNight, dewPointC: 18
   });
   assertPass(belowLineHumid.runThrough !== true
-      && belowLineHumid.onMinutes === 21 && belowLineHumid.offMinutes === 9
-      && belowLineDry.onMinutes === 13 && belowLineDry.offMinutes === 17,
-    'hotNight: 线下 26.5°C 按体感需求给量（湿热 21/9，干热 13/17）');
+      && belowLineHumid.onMinutes === 17 && belowLineHumid.offMinutes === 13
+      && belowLineDry.onMinutes === 9 && belowLineDry.offMinutes === 21,
+    'hotNight: 线下 26.5°C 按体感需求给量（湿热 17/13，干热 9/21）');
 
   // 正午太阳项抬升 T_in：同观测 32.5°C，正午 T_in = 35
   const smartSolarNoon = smartMode.computeSmartOnMinutes({
@@ -2012,6 +2012,22 @@ async function runTests() {
         && lateArrivalBody9C8.includes('plan.nextTriggerAt')
         && !/afterConfirmedOffPlan\s*\??\./.test(lateArrivalBody9C8),
       '9C-8: 迟到补开取证只用本轮已知值（plan.nextTriggerAt），不再前向引用下方声明的 afterConfirmedOffPlan——拒绝路径必须能写出证据而不是自己抛错');
+  }
+  {
+    // 0.9.40：continueRunThroughCycle 提取到顶层后，体内两处 commitSmartAlarm
+    // 调用逃出了 runSmartStep 闭包作用域——现场首次走「连转延续成功」路径即抛
+    // `commitSmartAlarm is not defined`（❌ smart-step），未来 ac-smart 闹钟不被
+    // 建立，只能靠看门狗兜底（2026-09-17 10:55/11:00 现场）。修复 = 调用方注入。
+    // 钉住接线：签名必须解构 commitSmartAlarm，调用点必须传入，体内两处调用保留。
+    const continuationCallSite9C9 = smartBody.indexOf('await continueRunThroughCycle({');
+    const continuationCallArgs9C9 = continuationCallSite9C9 >= 0
+      ? smartBody.slice(continuationCallSite9C9, smartBody.indexOf('});', continuationCallSite9C9))
+      : '';
+    assertPass(runThroughContinuationBody.includes('automationRevision,\n  commitSmartAlarm\n}) {')
+        && continuationCallArgs9C9.includes('automationRevision')
+        && continuationCallArgs9C9.includes('commitSmartAlarm')
+        && (runThroughContinuationBody.match(/await commitSmartAlarm\(/g) || []).length === 2,
+      '9C-9: continueRunThroughCycle 的 commitSmartAlarm 由调用方注入（签名解构 + 调用点传参），体内两处调用不逃出 runSmartStep 闭包——0.9.39 提取缺陷回归钉');
   }
   const armFnStart9C5 = backgroundSource.indexOf('async function armPowerOffTimerEnsuringOn(');
   const armEnsureOnFailIdx = backgroundSource.indexOf("if (!toggleResult?.success) {", armFnStart9C5);

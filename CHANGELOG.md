@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.40
+
+- 舒适零点回调 23→25（增益保持 2，作者 2026-09-17 拍板）：需求 `t_raw = K·2·(AT_in − 25)`，同温整体少开 4K 分钟（体感 30.3°C 满档 20→16、默认场景 25/5→22/8）；连转门槛上移 +2°C：满档体感 31.83→33.83°C（折合室内 ≈26.0→28.0°C），档位 5 需体感 38.25°C（室内 ≈32.4°C）；触发线维持「需求折算超过 26」。夹具重钉：smartDefault 22/8、边界对 27.8°C(25/5)/28°C(30/0)、EWMA tRaw 47.18、冷天 18°C 恢复负需求语义、e2e-verify 天气夹具 29.9→32.3°C 与零点 25 重新配对（该测试太阳项随真实时刻漂移、本就不在 run-all 门禁内；本轮基线 56/69 → 改后 59/69，无新增失败）。
+- 修复 0.9.39 提取缺陷的作用域回归：`continueRunThroughCycle` 提炼为顶层函数后，体内两处 `commitSmartAlarm` 调用逃出了 `runSmartStep` 的闭包作用域——现场首次走「连转延续成功」路径即抛 `commitSmartAlarm is not defined`（2026-09-17 10:55/11:00 两轮 ❌ `smart-step`）：页面保险丝已成功写入、计划已落库，但未来 ac-smart 闹钟不被建立，只能靠看门狗每 5 分钟兑底重试，且 `syncPinnedPageAfterRunthroughExtend` 被跳过。修复 = 调用方注入 `commitSmartAlarm`（签名解构 + 调用点传参），保住绑定本轮 `automationRevision` 的语义。回归钉 9C-9（主回归 743→744）。1811s 反推：11:35:00 − 11:04:49 = 30min11s，与两轮覆写 11:35:00 完全吻合，实锤根因位置。
+
 ## 0.9.39
 
 - 修复迟到边界补开取证行的 TDZ 崩溃（0.9.36 起潛伏）：该行把下方才声明的 `const afterConfirmedOffPlan` 用在了自己的声明之前，而它只在「planner 拒绍」这条唯一路径上执行——取证语句先抛 ReferenceError，整轮智能步骤被外层 catch 收成 ❌ `smart-step`，且**跳过 commitSmartAlarm**（下一轮 ac-smart 闹钟不再建立）。现在只引用本轮已知的 `plan.nextTriggerAt`（文案改为「下一轮不早于」），拒绍原因正常落档。回归钉 9C-8（主回归 742→743）。

@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.39 |
+| 版本 | 0.9.40 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,21 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.39 更新说明
+## 0.9.40 更新说明
+
+### 中文
+
+智能建议时长整体下调：舒适零点从体感 23°C 回到 25°C（增益不变），同一温度下建议开启分钟数整体减少，整周期连转门槛上移到体感约 33.8°C（折合室内约 28°C）；连转触发线维持「需求超过 26 分钟」。
+
+另修复上一版引入的一处内部回归：智能控制的「连转」（炎热时段压缩机不停机、每 30 分钟滚动评估）延续时，下一轮自动开关会因一次内部报错而未被安排，要靠每 5 分钟的自检兑底才能恢复（现场表现为诊断里连续两条 ❌ 后自愈）。现在报错已修复，连转延续一次到位，下一轮自动开关照常提前布好。
+
+### English
+
+Smart recommendation durations are reduced overall: the comfort zero point moves back from 23°C to 25°C apparent temperature (gain unchanged), so the recommended on-minutes shrink at the same temperatures, and the full-cycle run-through threshold rises to ≈33.8°C apparent (≈28°C indoor); the run-through trigger line stays at "demand above 26 minutes".
+
+Also fixes an internal regression introduced in the previous release: when a smart-control run-through continues (the compressor keeps running through hot periods on rolling 30-minute evaluations), the next automatic switch was left unscheduled due to an internal error, relying on the 5-minute watchdog to recover (in the field this showed as two consecutive ❌ entries followed by self-healing). The error is fixed and run-through continuation now completes in one pass, with the next switch armed ahead of time as usual.
+
+## Previous release notes
 
 ### 中文
 
@@ -402,12 +416,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.39.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.40.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.39.zip`。
+2. 上传 `releases/ac-ust-v0.9.40.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

@@ -1189,7 +1189,7 @@ async function run() {
     const smartBoundaryAt = smartBoundary.getTime();
     const smartWeather = {
       fetchedAt: smartBoundaryAt - 10 * 60 * 1000,
-      temperature: 29.9,
+      temperature: 32.3,
       dewPoint: 10,
       windSpeedMs: 0,
       relativeHumidity: 45
