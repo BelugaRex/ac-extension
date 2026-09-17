@@ -1191,8 +1191,7 @@ async function run() {
       fetchedAt: smartBoundaryAt - 10 * 60 * 1000,
       temperature: 32.3,
       dewPoint: 10,
-      windSpeedMs: 0,
-      relativeHumidity: 45
+      windSpeedMs: 0
     };
     const smartWorkerState = await restartedWorker.evaluate(async ({ boundaryAt, weather }) => {
       const stored = (await chrome.storage.local.get('ac_schedule')).ac_schedule || {};
@@ -1367,10 +1366,10 @@ async function run() {
         && smartWorkerState.before?.offMinutes === 18,
       '真实 Worker 以智能模式旧 12/18、目标 plan 缺失作为恢复夹具');
     assert(smartWorkerState.applied?.valid === true
-        && smartWorkerState.applied?.onMinutes === 21
+        && smartWorkerState.applied?.onMinutes === 22
         && smartWorkerState.persisted?.smartMode?.enabled === true
-        && smartWorkerState.persisted?.onMinutes === 21
-        && smartWorkerState.persisted?.offMinutes === 9,
+        && smartWorkerState.persisted?.onMinutes === 22
+        && smartWorkerState.persisted?.offMinutes === 8,
       '真实 Worker 只读新鲜本地天气，把旧 12/18 刷新并持久化为 22/8');
     assert(smartWorkerState.delayedAlarmPlan?.kind === 'allow'
         && smartWorkerState.delayedAlarmPlan?.reason === 'smart-on-scheduled-boundary'
@@ -1410,8 +1409,8 @@ async function run() {
         && smartPopupState.updated !== '--',
       '真实 Popup 选中智能控制并显示 sensitivity=10 的建议 22/30');
     assert(smartPopupState.snapshot?.smartMode?.enabled === true
-        && smartPopupState.snapshot?.onMinutes === 21
-        && smartPopupState.snapshot?.offMinutes === 9,
+        && smartPopupState.snapshot?.onMinutes === 22
+        && smartPopupState.snapshot?.offMinutes === 8,
       '真实 Popup 与 Service Worker 对智能模式及 22/8 派生时长一致');
 
     // === HKO 三源数据：生产 URL → fetch → 解析 → 缓存 → 边界计划 → Popup ===
@@ -1458,6 +1457,11 @@ async function run() {
       };
       try {
         await chrome.storage.local.remove(['ac_smart_weather', 'ac_smart_weather_plan']);
+        // HKO 步骤显式固定灵敏度（sensitivity=5 → K=1.0）：sensitivity 是步骤 4 的
+        // 残留持久化状态，若不显式化，本步骤计划值取决于前一步骤的状态，失去确定性。
+        const hkoSchedule = (await chrome.storage.local.get('ac_schedule')).ac_schedule || {};
+        hkoSchedule.smartMode = { ...(hkoSchedule.smartMode || {}), sensitivity: 5 };
+        await chrome.storage.local.set({ ac_schedule: hkoSchedule });
         await loadScheduleFromStorage();
         const prepared = await prepareSmartWeatherForBoundary(boundaryAt);
         const stored = await chrome.storage.local.get([
@@ -1491,6 +1495,10 @@ async function run() {
         && !Object.hasOwn(weatherFetchState.weather || {}, 'rainMm')
         && Number.isFinite(weatherFetchState.weather?.dewPoint),
       '三源响应按 Tseung Kwan O 同站合并，推导露点并把风速换算为 m/s');
+    // HKO 链路期望值（sensitivity=5 → K=1.0，T_COMFORT_C=25，0.9.41 无太阳项）：
+    // T=32.6 / RH=67% → Td≈25.68°C / e≈32.97 hPa，w=16km·h⁻¹=4.44m·s⁻¹
+    // → AT_in≈36.37 → t_raw≈22.74 → round=23 → 23/7（具体数值由 test/verify-fix.mjs 的
+    //   deriveDewPoint/vaporPressureFromDewPoint 单元断言钉住，此处以脚本复算为准）
     assert(weatherFetchState.prepared?.boundaryAt === weatherBoundaryAt
         && weatherFetchState.plan?.boundaryAt === weatherBoundaryAt
         && weatherFetchState.plan?.onMinutes === 23
@@ -1970,7 +1978,7 @@ async function run() {
         && invalidMinutesState.rawValue === '30'
         && invalidMinutesState.schedule?.onMinutes === 30
         && invalidMinutesState.schedule?.offMinutes === 9,
-      '循环分钟数 0 被安全回退为 30 分钟，已保存 22/8 之后输入非法值不崩溃');
+      '循环分钟数 0 被安全回退为 30 分钟，已保存 21/9 之后输入非法值不崩溃');
     console.log('  停用断言输入:', JSON.stringify({
       disableAutomationResult,
       disableActiveHoursResult,
@@ -1996,7 +2004,7 @@ async function run() {
         && !finalSettingsState.pwmAlarm
         && !finalSettingsState.comfortEndAlarm
         && finalSettingsState.status.trim().length > 0,
-      '非法分钟数不阻止总开关安全停用，最终 Popup 与 storage 回到停用循环 22/8');
+      '非法分钟数不阻止总开关安全停用，最终 Popup 与 storage 回到停用循环 21/9');
     assert(settingsSwitchClicks === 0,
       '全旅程在时段外启用/停用均零真实 AC ON 点击；模式、时段、分钟和停用均零额外点击');
 

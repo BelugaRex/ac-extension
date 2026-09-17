@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.42
+
+- 0.9.41 发布管线走查（影分身并行审查驱动）：e2e-verify 智能派生断言条件 `21/9` 漏改——0.9.41 的批量替换只改了消息文本与 `'21/30'` 字符串，`applied/persisted/snapshot` 的 `onMinutes === 21` 代码条件仍是旧值（按夹具复算 tRaw=22.049→22/8）。同时区分两类值：**用户手工输入的 21/9**（步骤 6 popup 输入框设置值）断言本就正确，0.9.41 误替换的两条消息文本改回 21/9。
+- HKO 步骤 5 显式固定 `sensitivity=5`（K=1.0）：此前不重置而沿用步骤 4 持久化的 10，K=1.5 时 tRaw=34.124>26 直接连转 30/0，`23/7` 断言实际为红（脚本复算证实）；显式化后期望值可静态推导（Td=25.68/e=32.99/atIn=36.37/tRaw=22.75→23/7）。fixture 删除与 dewPoint 矛盾的 `relativeHumidity: 45`（代码优先 dewPoint，RH 为死数据）。
+- smart-mode.js 清理：删除死常量 `REFERENCE_CYCLE_MINUTES`（全仓无读取方，注释对应已被 LOAD_GAIN_MIN_PER_C 取代的旧标定模型）；`estimateIndoorTemperature` 不再输出冗余 `tOutEwma`（0.9.41 移除太阳项后与 tIn 恒等）；删除不可达的 `vaporPressure === null` fail-open 分支（dewSafe 恒有限，该路径从未执行）；`clampAndRoundOnMinutes` 入口加非有限输入防护（NaN/undefined 不再穿透 clamp/round 产出 NaN 时长）；头部注释与 `RUNTHROUGH_OVER_MIN` 口径精确化（四舍五入后 > 26，即 tRaw ≥ 26.5）。
+- background.js：删除 `syncPinnedPageAfterRunthroughExtend` 重复的整段函数注释（两版并存且互相矛盾）。popup.js：Teq 行注释删「+ 太阳」（0.9.41 移除太阳项后残留，与 i18n 文案已同步）。
+
 ## 0.9.41
 
 - 移除室内温度估计中的太阳得热项（作者 2026-09-17 拍板：宿舍可拉窗帘，直射得热可忽略）：`T_in = EWMA_τ(T_out 序列)`，不再叠加 13:00 峰值 +2.5°C 的余弦窗。正午体感估计下降最多 2.5°C（中档需求 −5 分钟、满档 −7.5 分钟），正午+高露点叠加时的连转触发档位回升约 2 档；夜间决策不变（太阳项本为 0）。`estimateIndoorTemperature` 不再输出 `solarBumpC` 字段；e2e-verify 智能期望值转为与时刻无关的确定性断言（21/9→22/8、24/6→23/7），该测试此前因太阳项随真实时刻漂移而长期时段性红。

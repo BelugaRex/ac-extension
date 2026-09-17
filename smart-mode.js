@@ -9,7 +9,7 @@
 //      （建筑热惯性滤波；0.9.41 移除太阳项——宿舍可拉窗帘，直射得热可忽略）
 //   3) 体感温度 AT_in = T_in + 0.33e − 0.7w − 4（Steadman 湿度/风修正）
 //   4) 原始开启分钟数 t_raw = K · 2 min/°C · (AT_in − 25°C)
-//   5) 需求 > 26 分钟 → 整周期连转（30/0），下一半点边界重新评估
+//   5) 需求四舍五入后 > 26（t_raw ≥ 26.5）→ 整周期连转（30/0），下一半点边界重新评估
 //   6) 限幅到 [0, 25] 并四舍五入取整（30 分钟周期至少保留 5 分钟关闭窗口）
 //   7) 压缩机保护：结果落在 1~4 分钟时强制设为 0（避免频繁启停）
 //
@@ -35,10 +35,9 @@
     K_MIN: 0.50,                 // 灵敏度档位 0 对应的 K
     K_MAX: 1.50,                 // 灵敏度档位 10 对应的 K
     CYCLE_MINUTES: 30,           // 控制周期 30 分钟（比 60 分钟切换更频繁，减小过冷/过热摆幅）
-    REFERENCE_CYCLE_MINUTES: 60, // t_raw = K*Teq 的标定参考周期（保持占空比不变）
     ON_MIN: 0,                   // 开启分钟数下限
     ON_MAX: 25,                  // 开启分钟数上限（30 分钟周期至少关闭 5 分钟）
-    RUNTHROUGH_OVER_MIN: 26,     // 连转触发线：需求折算超过 26 分钟才整周期连转（0.9.29 从 25 上调，作者 2026-09-14）
+    RUNTHROUGH_OVER_MIN: 26,     // 连转触发线：需求折算四舍五入后 > 26（t_raw ≥ 26.5）才整周期连转（0.9.29 从 25 上调，作者 2026-09-14）
     WEATHER_PLAN_MAX_AGE_MS: 60 * 60 * 1000,
     COMPRESSOR_DEADBAND_MIN: 1,  // 压缩机保护死区下界
     COMPRESSOR_DEADBAND_MAX: 4,  // 压缩机保护死区上界
@@ -122,7 +121,7 @@
   function estimateIndoorTemperature(observations, nowMs) {
     const now = Number(nowMs);
     if (!Number.isFinite(now)) {
-      return { valid: false, tOutEwma: null, tIn: null };
+      return { valid: false, tIn: null };
     }
     const list = Array.isArray(observations) ? observations : [];
     let weightSum = 0;
@@ -139,14 +138,15 @@
       weightedSum += weight * c;
     }
     if (weightSum <= 0) {
-      return { valid: false, tOutEwma: null, tIn: null };
+      return { valid: false, tIn: null };
     }
-    const tOutEwma = weightedSum / weightSum;
-    return { valid: true, tOutEwma, tIn: tOutEwma };
+    // 0.9.41 移除太阳项后 tIn 与 tOutEwma 恒等，不再输出冗余的 tOutEwma 字段。
+    return { valid: true, tIn: weightedSum / weightSum };
   }
 
   // 限幅到 [0, 25] → 四舍五入 → 压缩机保护（1~4 → 0）。
   function clampAndRoundOnMinutes(tRaw) {
+    if (!Number.isFinite(tRaw)) return SMART_MODE.ON_MIN;
     const clamped = clamp(Number(tRaw), SMART_MODE.ON_MIN, SMART_MODE.ON_MAX);
     let rounded = Math.round(clamped);
     if (rounded >= SMART_MODE.COMPRESSOR_DEADBAND_MIN
@@ -258,14 +258,14 @@
     // 湿热夜自动多开、干热夜按比例少开，热夜不再需要专门下限。
     const dew = finiteNumber(dewPointC);
     const dewSafe = dew === null ? SMART_MODE.DEW_POINT_FALLBACK_C : dew;
+    // dewSafe 恒为有限数（缺露点回退 24°C），vaporPressureFromDewPoint 不可能返回 null，
+    // 故无需 fail-open 到纯温度的分支。
     const vaporPressure = vaporPressureFromDewPoint(dewSafe);
     const wind = finiteNumber(windSpeedMs);
-    const atIn = vaporPressure === null
-      ? tIn
-      : tIn
-        + SMART_MODE.VAPOR_COEF * vaporPressure
-        - SMART_MODE.WIND_COEF * (wind === null ? 0 : wind)
-        + SMART_MODE.TEQ_OFFSET;
+    const atIn = tIn
+      + SMART_MODE.VAPOR_COEF * vaporPressure
+      - SMART_MODE.WIND_COEF * (wind === null ? 0 : wind)
+      + SMART_MODE.TEQ_OFFSET;
     const tRaw = k
       * SMART_MODE.LOAD_GAIN_MIN_PER_C
       * (atIn - SMART_MODE.T_COMFORT_C);

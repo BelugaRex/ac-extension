@@ -5603,10 +5603,6 @@ async function refreshACControlPage(tabId) {
 
 // 连转延续确认后的显示层复核（0.9.32，作者 2026-09-15 提议）：连转覆写经隐藏页
 // 通道写入服务器，pinned 页面的 picker 不会自动重渲染，刷新一次让显示与服务器端
-// 保险丝重新同步。与 refreshACControlPage 的区别：不写诊断事件、不阻塞主流程——
-// 控制状态已由隐藏页新鲜读回确认，这是给人看的复核，失败静默。
-// 连转延续确认后的显示层复核（0.9.32，作者 2026-09-15 提议）：连转覆写经隐藏页
-// 通道写入服务器，pinned 页面的 picker 不会自动重渲染，刷新一次让显示与服务器端
 // 保险丝重新同步。复用 refreshACControlPage（9N 唯一 reload/update 出口，自带
 // 登录跳转回 home 处理）；失败静默——控制状态已由隐藏页新鲜读回确认，这是给人看的复核。
 async function syncPinnedPageAfterRunthroughExtend() {

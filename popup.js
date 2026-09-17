@@ -226,7 +226,7 @@ function renderSmartReadout(suggested, weather) {
     smartSuggested.textContent = '--';
     smartSuggested.classList.add('is-empty');
   }
-  // 预估体感温度（EWMA + 太阳 + Steadman 湿度/风修正）——与决策公式同源
+  // 预估体感温度（EWMA + Steadman 湿度/风修正）——与决策公式同源
   if (hasData) {
     smartTeq.textContent = `${suggested.atIn.toFixed(1)} °C`;
     smartTeq.classList.remove('is-empty');
