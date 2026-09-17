@@ -29,12 +29,15 @@ export function runSmartModeCases(assertPass) {
   assertPass(Math.abs(smartMode.vaporPressureFromDewPoint(25) - 31.67) < 0.5,
     'smart: 露点 25°C → 水汽压 ≈31.7 hPa');
 
-  // 室内温度估计（EWMA + 太阳得热）
+  // 室内温度估计（纯 EWMA：0.9.41 移除太阳项——宿舍可拉窗帘，直射得热可忽略）
   const rtNight = new Date(2026, 8, 9, 22, 30, 0, 0).getTime();
   const rtNoon = new Date(2026, 8, 9, 13, 0, 0, 0).getTime();
-  assertPass(Math.abs(smartMode.solarBumpC(rtNoon) - 2.5) < 1e-9
-      && smartMode.solarBumpC(rtNight) === 0,
-    'smart: 太阳得热余弦窗峰值 13:00 = 2.5°C，夜间归零');
+  const ewmaNight = smartMode.estimateIndoorTemperature(
+    [{ t: rtNight - 10 * 60000, c: 30.4 }], rtNight);
+  const ewmaNoon = smartMode.estimateIndoorTemperature(
+    [{ t: rtNoon - 10 * 60000, c: 30.4 }], rtNoon);
+  assertPass(ewmaNight.valid && ewmaNoon.valid && ewmaNight.tIn === ewmaNoon.tIn,
+    'smart: 移除太阳项后室内估计与时刻无关（正午=夜间）');
   const rtEstimate = smartMode.estimateIndoorTemperature([
     { t: rtNight - 10 * 60000, c: 30.4 },
     { t: rtNight - 70 * 60000, c: 30.8 },

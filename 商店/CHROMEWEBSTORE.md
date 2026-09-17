@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.40 |
+| 版本 | 0.9.41 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.40 更新说明
+## 0.9.41 更新说明
+
+### 中文
+
+室内温度估计不再叠加「太阳得热」修正——拉上窗帘后，阳光直射对室温的影响可以忽略。白天炎热时段的建议开启时长更贴近实际体感，正午不再系统性偏多。
+
+### English
+
+The indoor-temperature estimate no longer adds a solar-gain correction — with curtains drawn, direct sunlight has little effect on room temperature. Suggested run times during hot daytime hours now track the actual feel more closely, without the midday bias.
+
+## Previous release notes
 
 ### 中文
 
@@ -416,12 +426,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.40.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.41.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.40.zip`。
+2. 上传 `releases/ac-ust-v0.9.41.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

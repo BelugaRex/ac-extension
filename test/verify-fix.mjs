@@ -306,13 +306,16 @@ async function runTests() {
   assertPass(Math.abs(smartMode.vaporPressureFromDewPoint(25) - 31.67) < 0.5,
     'smart: 露点 25°C → 水汽压 ≈31.7 hPa');
 
-  // 室内温度估计（EWMA + 太阳得热）
+  // 室内温度估计（纯 EWMA：0.9.41 移除太阳项——宿舍可拉窗帘，直射得热可忽略）
   const rtNight = new Date(2026, 8, 9, 22, 30, 0, 0).getTime();
   const rtNoon = new Date(2026, 8, 9, 13, 0, 0, 0).getTime();
-  assertPass(Math.abs(smartMode.solarBumpC(rtNoon) - 2.5) < 1e-9
-      && smartMode.solarBumpC(rtNight) === 0
-      && smartMode.solarBumpC(new Date(2026, 8, 9, 5, 0, 0, 0).getTime()) === 0,
-    'smart: 太阳得热余弦窗峰值 13:00 = 2.5°C，5:30 前与 20:30 后归零');
+  const ewmaNight = smartMode.estimateIndoorTemperature(
+    [{ t: rtNight - 10 * 60000, c: 30.4 }], rtNight);
+  const ewmaNoon = smartMode.estimateIndoorTemperature(
+    [{ t: rtNoon - 10 * 60000, c: 30.4 }], rtNoon);
+  assertPass(ewmaNight.valid && ewmaNoon.valid && ewmaNight.tIn === ewmaNoon.tIn
+      && Math.abs(ewmaNight.tIn - 30.4) < 1e-9,
+    'smart: 移除太阳项后室内估计与时刻无关（正午=夜间，纯 EWMA）');
   const rtObservations = [
     { t: rtNight - 10 * 60000, c: 30.4 },
     { t: rtNight - 70 * 60000, c: 30.8 },
@@ -474,15 +477,20 @@ async function runTests() {
       && belowLineDry.onMinutes === 9 && belowLineDry.offMinutes === 21,
     'hotNight: 线下 26.5°C 按体感需求给量（湿热 17/13，干热 9/21）');
 
-  // 正午太阳项抬升 T_in：同观测 32.5°C，正午 T_in = 35
+  // 移除太阳项后：同观测 32.5°C 自身足以触发连轴转，且正午/夜间同值
   const smartSolarNoon = smartMode.computeSmartOnMinutes({
     sensitivity: 10, temperature: 32.5,
     observations: [{ t: rtNoon, c: 32.5 }], nowMs: rtNoon
   });
+  const smartSameAtNight = smartMode.computeSmartOnMinutes({
+    sensitivity: 10, temperature: 32.5,
+    observations: [{ t: rtNight, c: 32.5 }], nowMs: rtNight
+  });
   assertPass(smartSolarNoon.runThrough === true
-      && Math.abs(smartSolarNoon.tIn - 35) < 0.01
-      && Math.abs(smartSolarNoon.atIn - 40.84) < 0.01,
-    'runThrough: 正午太阳项 +2.5°C 抬升 T_in = 35，触发连轴转');
+      && Math.abs(smartSolarNoon.tIn - 32.5) < 0.01
+      && Math.abs(smartSolarNoon.atIn - 38.35) < 0.01
+      && smartSameAtNight.tRaw === smartSolarNoon.tRaw,
+    'runThrough: 移除太阳项后 32.5°C 观测自身触发连轴转，且正午/夜间同值');
 
   // 连轴转三态机（smart-phase）：30/0 状态机 + 离格补开锚点
   const rtBoundary = new Date(2026, 8, 9, 22, 30, 0, 0).getTime();

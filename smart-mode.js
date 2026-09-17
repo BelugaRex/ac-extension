@@ -5,8 +5,8 @@
 // 依据 HKUST 宿舍定频空调智能控制算法（0.9.0 室内估计版）：
 //   1) 灵敏度系数 K = K_MIN + (档位 / 10) * (K_MAX - K_MIN)
 //      → 档位 0 对应 K=0.50，档位 10 对应 K=1.50（共 11 档线性映射）
-//   2) 室内温度估计 T_in = EWMA_τ(T_out 序列) + Δ_solar(t)，τ = 3h
-//      （建筑热惯性滤波 + 白日太阳得热；人员/设备热折入舒适目标常数）
+//   2) 室内温度估计 T_in = EWMA_τ(T_out 序列)，τ = 3h
+//      （建筑热惯性滤波；0.9.41 移除太阳项——宿舍可拉窗帘，直射得热可忽略）
 //   3) 体感温度 AT_in = T_in + 0.33e − 0.7w − 4（Steadman 湿度/风修正）
 //   4) 原始开启分钟数 t_raw = K · 2 min/°C · (AT_in − 25°C)
 //   5) 需求 > 26 分钟 → 整周期连转（30/0），下一半点边界重新评估
@@ -43,7 +43,7 @@
     COMPRESSOR_DEADBAND_MIN: 1,  // 压缩机保护死区下界
     COMPRESSOR_DEADBAND_MAX: 4,  // 压缩机保护死区上界
     // 室内体感估计（0.9.3 恢复 Steadman 湿度/风修正）：
-    //   T_in = EWMA_τ(T_out 观测序列) + Δ_solar(时刻)
+    //   T_in = EWMA_τ(T_out 观测序列)
     //   AT_in = T_in + 0.33·e − 0.70·w − 4（当前露点/风，缺露点回退 24°C）
     //   on = clamp(K · LOAD_GAIN_MIN_PER_C · (AT_in − T_COMFORT_C), 0, ON_MAX)
     // 需求折算超过 26 分钟时整周期连转（30/0，见 computeSmartOnMinutes 的 runThrough）；
@@ -52,9 +52,6 @@
     // （室内 ≈32.4°C）——常规热夜以比例占空比运行为主，室内 ≈28°C 的整夜热才整周期连转。
     EWMA_TAU_MS: 3 * 60 * 60 * 1000,      // 建筑热惯性时间常数 τ = 3h
     EWMA_MAX_AGE_MS: 12 * 60 * 60 * 1000, // 超龄观测直接出局
-    SOLAR_PEAK_C: 2.5,                    // 白日太阳得热峰值（等效室温抬升）
-    SOLAR_PEAK_HOUR: 13,                  // 峰值时刻 13:00（窗口直射 + 传导合成）
-    SOLAR_HALF_WIDTH_H: 7.5,              // 半幅宽 7.5h → 5:30 前与 20:30 后归零
     LOAD_GAIN_MIN_PER_C: 2,               // 负载增益：每 °C 体感温差对应的开启分钟数（0.9.30 回调 1→2：0.9.28 一天实验偏弱，作者 2026-09-14）
     T_COMFORT_C: 25,                      // 体感零点：体感 25°C 需求为 0（0.9.40 回调 23→25：作者 2026-09-17 拍板，回到 0.9.31 语义）
     VAPOR_COEF: 0.33,                     // Steadman 水汽压系数（e 为 hPa）
@@ -119,22 +116,9 @@
     return (243.5 * ln) / (17.67 - ln);
   }
 
-  // 白日太阳得热近似（无需辐射数据）：以当地时间 13:00 为峰值的余弦窗，
-  // 5:30 前与 20:30 后为 0。h = 当地小时（含分钟小数）。
-  function solarBumpC(nowMs) {
-    const now = Number(nowMs);
-    if (!Number.isFinite(now)) return 0;
-    const date = new Date(now);
-    const h = date.getHours() + date.getMinutes() / 60;
-    const wave = Math.cos(
-      (Math.PI * (h - SMART_MODE.SOLAR_PEAK_HOUR)) / SMART_MODE.SOLAR_HALF_WIDTH_H
-    );
-    return SMART_MODE.SOLAR_PEAK_C * Math.max(0, wave);
-  }
-
-  // 室内温度估计：室外观测序列的指数衰减加权平均（τ = EWMA_TAU_MS）+ 白日太阳得热。
+  // 室内温度估计：室外观测序列的指数衰减加权平均（τ = EWMA_TAU_MS）。
   // observations: [{t: ms, c: °C}]；非法或超龄（> EWMA_MAX_AGE_MS）观测出局，
-  // 无有效观测则 valid=false（调用方退化为当前单点，不加太阳项）。
+  // 无有效观测则 valid=false（调用方退化为当前单点）。
   function estimateIndoorTemperature(observations, nowMs) {
     const now = Number(nowMs);
     if (!Number.isFinite(now)) {
@@ -158,8 +142,7 @@
       return { valid: false, tOutEwma: null, tIn: null };
     }
     const tOutEwma = weightedSum / weightSum;
-    const bump = solarBumpC(now);
-    return { valid: true, tOutEwma, solarBumpC: bump, tIn: tOutEwma + bump };
+    return { valid: true, tOutEwma, tIn: tOutEwma };
   }
 
   // 限幅到 [0, 25] → 四舍五入 → 压缩机保护（1~4 → 0）。
@@ -238,7 +221,7 @@
 
   // 主入口：由室内体感估计 + 灵敏度系数计算建议开启分钟数。
   // observations: [{t: ms, c: °C}] 室外观测历史（顺序不限，按衰减权重处理）。
-  // nowMs: 决策时刻（太阳项与衰减基准）；缺省时不加太阳项（等效深夜）。
+  // nowMs: 衰减基准时刻；缺省时不做时间衰减（等效全部新鲜）。
   // dewPointC/windSpeedMs: 当前时刻湿度与风的 Steadman 修正输入；露点缺失
   // 回退 DEW_POINT_FALLBACK_C，风缺失按静风处理（fail-open）。
   // 无有效历史时退化为当前单点气温估计（冷启动可用）。
@@ -258,7 +241,7 @@
     if (estimate.valid) {
       tIn = estimate.tIn;
     } else {
-      // 冷启动/历史缺失：退化为当前观测单点，不加太阳项。
+      // 冷启动/历史缺失：退化为当前观测单点。
       const t = finiteNumber(temperature);
       if (t === null) {
         return {
@@ -554,7 +537,6 @@
     sensitivityToK,
     vaporPressureFromDewPoint,
     deriveDewPoint,
-    solarBumpC,
     estimateIndoorTemperature,
     clampAndRoundOnMinutes,
     computeSmartOnMinutes,
