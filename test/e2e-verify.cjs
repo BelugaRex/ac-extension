@@ -1182,8 +1182,8 @@ async function run() {
         && !hasDiagnosticLinePrefix(restartedDiagnosticState.text, '❌', 'diagnoseTriMismatch'),
       '浏览器重建 alarm 引入毫秒小数时，三方时钟仍按 1500ms 容差显示绿灯');
 
-    // === 智能控制：真实 Worker 消费本地天气，真实 Popup 展示同一 21/30 ===
-    console.log('\n--- 步骤 4: 验证真实扩展智能控制 21/30 ---\n');
+    // === 智能控制：真实 Worker 消费本地天气，真实 Popup 展示同一 15/30 ===
+    console.log('\n--- 步骤 4: 验证真实扩展智能控制 15/30 ---\n');
     const smartBoundary = new Date();
     smartBoundary.setMinutes(smartBoundary.getMinutes() < 30 ? 0 : 30, 0, 0);
     const smartBoundaryAt = smartBoundary.getTime();
@@ -1348,7 +1348,7 @@ async function run() {
     const smartPopupReady = await restartedPopup.waitForFunction(() => (
       document.getElementById('smartModeToggle')?.getAttribute('aria-pressed') === 'true'
       && document.getElementById('smartBody')?.hidden === false
-      && document.getElementById('smartSuggested')?.textContent?.trim() === '21/30'
+      && document.getElementById('smartSuggested')?.textContent?.trim() === '15/30'
     ), null, { timeout: 10000 }).then(() => true).catch(() => false);
     const smartPopupState = await restartedPopup.evaluate(async () => ({
       smartPressed: document.getElementById('smartModeToggle')?.getAttribute('aria-pressed') === 'true',
@@ -1366,11 +1366,11 @@ async function run() {
         && smartWorkerState.before?.offMinutes === 18,
       '真实 Worker 以智能模式旧 12/18、目标 plan 缺失作为恢复夹具');
     assert(smartWorkerState.applied?.valid === true
-        && smartWorkerState.applied?.onMinutes === 21
+        && smartWorkerState.applied?.onMinutes === 15
         && smartWorkerState.persisted?.smartMode?.enabled === true
-        && smartWorkerState.persisted?.onMinutes === 21
-        && smartWorkerState.persisted?.offMinutes === 9,
-      '真实 Worker 只读新鲜本地天气，把旧 12/18 刷新并持久化为 21/9');
+        && smartWorkerState.persisted?.onMinutes === 15
+        && smartWorkerState.persisted?.offMinutes === 15,
+      '真实 Worker 只读新鲜本地天气，把旧 12/18 刷新并持久化为 15/15');
     assert(smartWorkerState.delayedAlarmPlan?.kind === 'allow'
         && smartWorkerState.delayedAlarmPlan?.reason === 'smart-on-scheduled-boundary'
         && smartWorkerState.delayedAlarmPlan?.pageTimerTargetAt
@@ -1405,13 +1405,13 @@ async function run() {
         && smartPopupState.smartPressed
         && smartPopupState.smartBodyVisible
         && smartPopupState.sensitivity === '10'
-        && smartPopupState.suggested === '21/30'
+        && smartPopupState.suggested === '15/30'
         && smartPopupState.updated !== '--',
-      '真实 Popup 选中智能控制并显示 sensitivity=10 的建议 21/30');
+      '真实 Popup 选中智能控制并显示 sensitivity=10 的建议 15/30');
     assert(smartPopupState.snapshot?.smartMode?.enabled === true
         && smartPopupState.snapshot?.onMinutes === 21
         && smartPopupState.snapshot?.offMinutes === 9,
-      '真实 Popup 与 Service Worker 对智能模式及 21/9 派生时长一致');
+      '真实 Popup 与 Service Worker 对智能模式及 15/15 派生时长一致');
 
     // === HKO 三源数据：生产 URL → fetch → 解析 → 缓存 → 边界计划 → Popup ===
     console.log('\n--- 步骤 5: 验证 HKO 三源数据获取全链路 ---\n');
@@ -1495,21 +1495,21 @@ async function run() {
         && !Object.hasOwn(weatherFetchState.weather || {}, 'rainMm')
         && Number.isFinite(weatherFetchState.weather?.dewPoint),
       '三源响应按 Tseung Kwan O 同站合并，推导露点并把风速换算为 m/s');
-    // HKO 链路期望值（sensitivity=5 → K=1.0，T_COMFORT_C=23，0.9.41 无太阳项）：
+    // HKO 链路期望值（sensitivity=5 → K=1.0，T_COMFORT_C=25，0.9.41 无太阳项）：
     // T=32.6 / RH=55% → Td≈22.40°C / e≈27.08 hPa，w=16km·h⁻¹=4.44m·s⁻¹
-    // → AT_in≈34.43 → t_raw≈22.85 → round=23 → 23/7（具体数值由 test/verify-fix.mjs 的
+    // → AT_in≈34.43 → t_raw≈18.85 → round=19 → 19/11（具体数值由 test/verify-fix.mjs 的
     //   deriveDewPoint/vaporPressureFromDewPoint 单元断言钉住，此处以脚本复算为准）
     assert(weatherFetchState.prepared?.boundaryAt === weatherBoundaryAt
         && weatherFetchState.plan?.boundaryAt === weatherBoundaryAt
-        && weatherFetchState.plan?.onMinutes === 23
-        && weatherFetchState.plan?.offMinutes === 7
+        && weatherFetchState.plan?.onMinutes === 19
+        && weatherFetchState.plan?.offMinutes === 11
         && weatherFetchState.plan?.weather?.temperature === 32.6
         && !Object.hasOwn(weatherFetchState.plan?.weather || {}, 'rainMm'),
-      '获取结果缓存后为目标半点预计算并持久化无雨量字段的 23/7 边界计划');
+      '获取结果缓存后为目标半点预计算并持久化无雨量字段的 19/11 边界计划');
 
     await restartedPopup.reload({ timeout: 10000, waitUntil: 'load' });
     const fetchedWeatherPopupReady = await restartedPopup.waitForFunction(() => (
-      document.getElementById('smartSuggested')?.textContent?.trim() === '23/30'
+      document.getElementById('smartSuggested')?.textContent?.trim() === '19/30'
       && !document.getElementById('smartUpdated')?.textContent?.includes('--')
     ), null, { timeout: 10000 }).then(() => true).catch(() => false);
     const fetchedWeatherPopup = await restartedPopup.evaluate(() => ({
@@ -1518,10 +1518,10 @@ async function run() {
       updated: document.getElementById('smartUpdated')?.textContent?.trim() || ''
     }));
     assert(fetchedWeatherPopupReady
-        && fetchedWeatherPopup.suggested === '23/30'
+        && fetchedWeatherPopup.suggested === '19/30'
         && /°C/.test(fetchedWeatherPopup.teq)
         && fetchedWeatherPopup.updated !== '--',
-      '真实 Popup 消费刚获取的三源缓存并显示同一 23/30、Teq 与更新时间');
+      '真实 Popup 消费刚获取的三源缓存并显示同一 19/30、Teq 与更新时间');
 
     const weatherFailureState = await restartedWorker.evaluate(async ({ boundaryAt, fixtures }) => {
       const before = await chrome.storage.local.get([

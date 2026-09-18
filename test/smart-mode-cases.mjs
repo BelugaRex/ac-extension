@@ -53,9 +53,9 @@ export function runSmartModeCases(assertPass) {
     observations: [{ t: rtNight, c: 30 }], nowMs: rtNight
   });
   assertPass(smartDefault.valid === true && smartDefault.runThrough !== true
-      && Math.abs(smartDefault.tRaw - 25.69) < 0.02
-      && smartDefault.onMinutes === 25 && smartDefault.offMinutes === 5,
-    'smart: 默认场景 T_in=30 → 体感 35.8 → 需求 25.7 → 25/5（档位5 K=1.0，零点 23°C）');
+      && Math.abs(smartDefault.tRaw - 21.69) < 0.02
+      && smartDefault.onMinutes === 22 && smartDefault.offMinutes === 8,
+    'smart: 默认场景 T_in=30 → 体感 35.8 → 需求 21.7 → 22/8（档位5 K=1.0，零点 25°C）');
 
   const smartPrecise = smartMode.computeSmartOnMinutes({
     sensitivity: 10,
@@ -64,10 +64,10 @@ export function runSmartModeCases(assertPass) {
     nowMs: rtNight
   });
   assertPass(smartPrecise.valid === true
-      && Math.abs(smartPrecise.tRaw - 23.53) < 0.02
+      && Math.abs(smartPrecise.tRaw - 17.53) < 0.02
       && !Number.isInteger(smartPrecise.tRaw)
-      && smartPrecise.onMinutes === 24
-      && smartPrecise.offMinutes === 6,
+      && smartPrecise.onMinutes === 18
+      && smartPrecise.offMinutes === 12,
     'smart: K/T_in/tRaw 保留浮点，仅最终 onMinutes 量化供显示与控制');
 
   // 热夜 27°C：线性映射按比例给量（中档 20/10、低档 10/20，无直开线）
@@ -76,15 +76,15 @@ export function runSmartModeCases(assertPass) {
     observations: [{ t: rtNight, c: 27 }], nowMs: rtNight
   });
   assertPass(hotLineMid.valid === true && hotLineMid.runThrough !== true
-      && hotLineMid.onMinutes === 20 && hotLineMid.offMinutes === 10,
-    'smart: 热夜 27°C 中档 → 20/10（线性映射按比例给量）');
+      && hotLineMid.onMinutes === 16 && hotLineMid.offMinutes === 14,
+    'smart: 热洋 27°C 中档 → 16/14（线性映射按比例给量）');
 
   const hotLineLow = smartMode.computeSmartOnMinutes({
     sensitivity: 0, temperature: 27,
     observations: [{ t: rtNight, c: 27 }], nowMs: rtNight
   });
-  assertPass(hotLineLow.onMinutes === 10 && hotLineLow.offMinutes === 20,
-    'smart: 热夜低档按比例少开（0.5×2×9.84 → 10/20）');
+  assertPass(hotLineLow.onMinutes === 8 && hotLineLow.offMinutes === 22,
+    'smart: 热夜低档按比例少开（0.5×2×7.84 → 8/22）');
 
   // 湿度进入决策：热夜线以下同温不同露点给出不同时长（Steadman 水汽压项）
   const humidSubLine = smartMode.computeSmartOnMinutes({
@@ -96,9 +96,9 @@ export function runSmartModeCases(assertPass) {
     observations: [{ t: rtNight, c: 26.5 }], nowMs: rtNight, dewPointC: 18
   });
   assertPass(humidSubLine.runThrough !== true
-      && humidSubLine.onMinutes === 21 && humidSubLine.offMinutes === 9
-      && drySubLine.onMinutes === 13 && drySubLine.offMinutes === 17,
-    'smart: 线下湿度仍影响时长（露点 26 → 21/9，露点 18 → 13/17）');
+      && humidSubLine.onMinutes === 17 && humidSubLine.offMinutes === 13
+      && drySubLine.onMinutes === 9 && drySubLine.offMinutes === 21,
+    'smart: 线下湿度仍影响时长（露点 26 → 17/13，露点 18 → 9/21）');
 
   const legacyPrecipitationOverrides = [
     { rainMm: -1 },
@@ -154,13 +154,13 @@ export function runSmartModeCases(assertPass) {
     'smart: 开启上限截断 25，30 分钟周期至少保留 5 分钟关闭窗口');
   assertPass(smartMode.clampAndRoundOnMinutes(-5) === 0, 'smart: 下限截断 0');
 
-  // 冷天 → 体感 23.8 略高于零点 23，需求 1.7 落入压缩机死区（1~4→0）→ 不开启
+  // 冷天 → 体感 23.8 低于零点 25，需求 −2.3 下限截断 → 不开启
   const smartCold = smartMode.computeSmartOnMinutes({
     sensitivity: 5, temperature: 18,
     observations: [{ t: rtNight, c: 18 }], nowMs: rtNight
   });
   assertPass(smartCold.valid === true && smartCold.onMinutes === 0,
-    'smart: 冷天 T_in=18 体感 23.8 → 需求 1.7 落入压缩机死区 → 不开启');
+    'smart: 冷天 T_in=18 体感 23.8 → 需求 −2.3 下限截断 → 不开启');
 
   // 极热 + 满灵敏度 → 连轴转 30/0（30 分钟周期）
   const smartHot = smartMode.computeSmartOnMinutes({
