@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.43 |
+| 版本 | 0.9.44 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.43 更新说明
+## 0.9.44 更新说明
+
+### 中文
+
+文案消歧：倒计时改为「N 分钟后自动开启/关闭，循环继续」，明示这是占空比循环的间歇而非一次性关机计划；弹窗诊断在页面定时器控件为空时明确说明定时器由扩展经后台页面布防并验证、已打开的标签页刷新后才显示该值。另外，舒适零点经作者实测从体感 23°C 回调到 25°C（同一温度下建议开启时长整体回落，整周期连转门槛回升到体感约 33.8°C）。
+
+### English
+
+Copy clarifications: the countdown now reads "N min until auto on/off, cycle continues", making clear it is a duty-cycle interval rather than a one-shot shutdown plan; the popup diagnostic explains, when the page timer control is empty, that the timer is armed and verified via a background page and an already-open tab only shows it after a full reload. Additionally, the comfort zero point moves back from 23°C to 25°C apparent temperature after real-world testing (recommended on-minutes decrease at the same temperatures; the run-through threshold rises to ≈33.8°C apparent).
+
+## Previous release notes
 
 ### 中文
 
@@ -32,16 +42,6 @@ PWM AC scheduling, weather-based smart control, optional operating-hour limits, 
 ### English
 
 Smart recommendation durations increase overall: the comfort zero point moves back from 25°C to 23°C apparent temperature (gain unchanged), so the recommended on-minutes grow at the same temperatures, and the full-cycle run-through threshold comes back down to ≈31.8°C apparent (≈26°C indoor); the run-through trigger line stays at "demand above 26 minutes".
-
-## Previous release notes
-
-### 中文
-
-质量维护更新：测试期望值与实现全面对齐（此前智能模式派生时长断言与实现存在偏差），并清理内部死代码。无用户可见行为变化。
-
-### English
-
-Quality maintenance release: test expectations fully aligned with the implementation (a previous mismatch in smart-mode derived run-time assertions was corrected) and internal dead code removed. No user-visible behavior changes.
 
 ## Previous release notes
 
@@ -446,12 +446,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.43.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.44.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.43.zip`。
+2. 上传 `releases/ac-ust-v0.9.44.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
