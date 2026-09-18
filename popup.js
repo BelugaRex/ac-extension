@@ -504,13 +504,17 @@ function renderBalanceEstimate(schedule) {
   // 改喂稳态等效 on 分钟（smartEquivalentOn）折算的等效周期，与 PWM 共用
   // estimateBalanceExhaustion 的同一公式。τ 无状态时折算返回 null → 自然隐藏，
   // 不设显示门、不显示「数据积累中」类标识。
-  const cycle = schedule?.smartMode?.enabled === true
+  const isSmartMode = schedule?.smartMode?.enabled === true;
+  const cycle = isSmartMode
     ? smartEquivalentCycleForEstimate({ tau: schedule?.smartEquivalentOn?.value })
     : { onMinutes: schedule?.onMinutes, offMinutes: schedule?.offMinutes };
+  // 0.9.47 两段式：智能模式首段按本轮实装 on 扣减（已发生的物理事实），
+  // 余量才用稳态 τ 闭式续算；PWM 占空比每周期恒定，无需拆段。
   const estimate = estimateBalanceExhaustion({
     balanceMinutes: balance,
     onMinutes: cycle?.onMinutes,
-    offMinutes: cycle?.offMinutes
+    offMinutes: cycle?.offMinutes,
+    firstOnMinutes: isSmartMode ? schedule?.onMinutes : null
   });
   const displayAt = Number(estimate?.displayAt);
   if (!schedule?.enabled || !Number.isFinite(balance) || balance < 0

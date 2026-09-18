@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.46 |
+| 版本 | 0.9.47 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,15 +23,15 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.46 更新说明
+## 0.9.47 更新说明
 
 ### 中文
 
-余额「预计可用至」更精确：估算改为逐周期离散精确解——先扣除当前周期所需的开启时长，余额不足以撑满一轮开机时按余额直接烧穿，恰好整除时不再多算末轮的关机窗；旧连续外推在临近用完时最多偏晚一个关机窗的时长。闭环模拟探针下稳态预测误差从约 2 分钟降为 0。
+智能模式「预计可用至」再校准：先按本轮实际开机时长扣减，剩余余额才按近期平均占用率推算——当前周期开得比平均更久（如酷热连转）时预测不再偏晚；本轮余额足够烧穿时直接按余额收尾。PWM 定时的估算逻辑不变。
 
 ### English
 
-The "estimated until" balance projection is now exact per cycle: the current cycle's on-time is subtracted first, a balance that cannot cover a full on-window burns through one-to-one, and exact multiples no longer count a final off-window. The old continuous projection could overshoot by up to one off-window as exhaustion approaches; the closed-loop simulation probe now shows zero steady-state error.
+Smart mode's "estimated until" projection is recalibrated: the current cycle's actual on-time is subtracted first, and only the remaining balance is projected at the recent average duty cycle — so a hotter-than-average cycle (like a full-power runthrough) no longer overshoots, and a balance small enough to burn through this cycle ends directly. PWM scheduling estimates are unchanged.
 
 ## Previous release notes
 
@@ -466,12 +466,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.46.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.47.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.46.zip`。
+2. 上传 `releases/ac-ust-v0.9.47.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

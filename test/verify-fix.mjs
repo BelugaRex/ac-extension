@@ -1378,6 +1378,44 @@ async function runTests() {
     now: estimateNow
   })?.usableWallMinutes === 130,
     '5i: 智能 τ 与 PWM 共用同一离散公式（可用墙钟 = 余额 + (⌈余额/τ⌉−1)·off）');
+  // 0.9.47 两段式（作者拍板）：智能模式首段先扣本轮实装 on，余量才走 τ 闭式。
+  // R=60、τ=15/15、本轮实装 30（连转）：首周期墙钟 30，余量 30 按闭式
+  // 30 + (2−1)×15 = 45 → 总墙钟 30 + 45 = 75（逐分钟物理账单同为 75，
+  // 见 tools/probe-estimate-sim.mjs S5）。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 60,
+    onMinutes: 15,
+    offMinutes: 15,
+    firstOnMinutes: 30,
+    now: estimateNow
+  })?.usableWallMinutes === 75,
+    '5i: 两段式首段扣本轮实装（首周期墙钟 30 + 余量 τ 闭式 45 = 75）');
+  // 余额 ≤ 本轮实装：本轮 on 窗内即烧穿，可用墙钟 = 余额本身。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 20,
+    onMinutes: 15,
+    offMinutes: 15,
+    firstOnMinutes: 30,
+    now: estimateNow
+  })?.usableWallMinutes === 20,
+    '5i: 余额 ≤ 本轮实装时首段窗内烧穿（可用墙钟 = 余额）');
+  // firstOn = on 时代数上恒等退化为单段闭式——既有 0.9.46 行为零漂移。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 100,
+    onMinutes: 20,
+    offMinutes: 10,
+    firstOnMinutes: 20,
+    now: estimateNow
+  })?.usableWallMinutes
+    === estimateBalanceExhaustion({
+      balanceMinutes: 100, onMinutes: 20, offMinutes: 10, now: estimateNow
+    })?.usableWallMinutes,
+    '5i: firstOn = τ 时两段式恒等于单段闭式（140 = 140）');
+  // firstOnMinutes 非法（布尔）按缺省处理，不进两段式，PWM 路径不变。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 60, onMinutes: 15, offMinutes: 45, firstOnMinutes: false
+  })?.usableWallMinutes === 195,
+    '5i: firstOnMinutes 非法值按缺省处理，不进两段式');
   assertPass(isBalanceEstimateUrgent(0)
       && isBalanceEstimateUrgent(1440)
       && !isBalanceEstimateUrgent(1440.01)

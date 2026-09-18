@@ -206,6 +206,42 @@ function check(name, pass, detail) {
     `公式=${est.usableWallMinutes}min 物理=${deadAt}min`);
 }
 
+// ---- S5 两段式（0.9.47）：首段扣本轮实装，余量走 τ 闭式 ----
+// 场景：本轮实装 30（连转），后续轮回落到稳态 τ=15/15。逐分钟物理账单
+//（开机每分钟扣 1）为地面真值：首周期整周期开机烧 30，之后每周期 on 窗
+// 烧 15 → 60 余额烧穿于 t=75（30 + 15 + 15 + 15，中间两个关机窗）。
+{
+  const tau = 15, firstOn = 30, start = 60;
+  let balance = start, deadAt = null;
+  for (let m = 0; balance > 0; m++) {
+    const onThis = m < CYCLE ? firstOn : tau;
+    if (m % CYCLE < onThis) balance -= 1;
+    if (balance === 0) deadAt = m + 1;
+  }
+  const est = billing.estimateBalanceExhaustion({
+    balanceMinutes: start, onMinutes: tau, offMinutes: CYCLE - tau,
+    firstOnMinutes: firstOn, now: 0
+  });
+  const oldSegment = billing.estimateBalanceExhaustion({
+    balanceMinutes: start, onMinutes: tau, offMinutes: CYCLE - tau, now: 0
+  });
+  console.log('  S5 两段式三方对照（首段实装 30，余量 τ=15/15）：');
+  console.log(`    物理逐分钟扣费 : ${fmtMin(deadAt)} (${deadAt} min)`);
+  console.log(`    两段式估算     : ${fmtMin(est.usableWallMinutes)} (${est.usableWallMinutes} min)`);
+  console.log(`    单段（旧）估算 : ${fmtMin(oldSegment.usableWallMinutes)} (${oldSegment.usableWallMinutes} min)`);
+  check('S5/P5 两段式 == 逐分钟物理烧穿', est.usableWallMinutes === deadAt,
+    `两段=${est.usableWallMinutes}min 物理=${deadAt}min 单段=${oldSegment.usableWallMinutes}min`);
+  // 退化性质：firstOn = τ 时两段式 == 单段闭式（0.9.46 行为零漂移）。
+  const two = billing.estimateBalanceExhaustion({
+    balanceMinutes: 100, onMinutes: 20, offMinutes: 10, firstOnMinutes: 20, now: 0
+  });
+  const one = billing.estimateBalanceExhaustion({
+    balanceMinutes: 100, onMinutes: 20, offMinutes: 10, now: 0
+  });
+  check('S5/P6 firstOn=τ 退化为单段', two.usableWallMinutes === one.usableWallMinutes,
+    `两段=${two.usableWallMinutes} 单段=${one.usableWallMinutes}`);
+}
+
 // ---- 汇总 ----
 const failed = results.filter(r => !r.pass);
 console.log(`\n${results.length - failed.length}/${results.length} 项性质通过`);
