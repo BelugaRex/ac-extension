@@ -28,6 +28,7 @@ const billing = require('../billing-helpers.js');
 const CYCLE = smartMode.SMART_MODE.CYCLE_MINUTES; // 30 分钟
 const MIN = 60 * 1000;
 const START = Date.UTC(2026, 8, 15, 0, 0, 0); // 固定起点，保证确定性
+const fmtMin = (min) => new Date(START + min * MIN).toISOString().slice(11, 16);
 
 function finite(x) {
   return Number.isFinite(x);
@@ -181,6 +182,28 @@ function check(name, pass, detail) {
       + `余额=${String(Math.round(r.balance)).padStart(3)}  误差=${r.errMin.toFixed(1)}min`
     );
   }
+}
+
+// ---- S0 作者例子仲裁（2026-09-19 现场提出）：100 余额 @ 20/10 ----
+// 逐分钟物理扣费（开机每分钟扣 1、关机不扣、无任何公式）为地面真值。
+// 作者单步算法（扣本轮 -> 锚点挪 00:30 -> 余 80 ÷ duty = 02:30）与旧公式
+// 代数恒等；对照物理真值 02:20，差 10 分钟 = 末段一个实际不会发生的关机窗。
+{
+  const on = 20, off = 10;
+  let balance = 100, deadAt = null;
+  for (let m = 0; balance > 0; m++) {
+    if (m % CYCLE < on) balance -= 1;
+    if (balance === 0) deadAt = m + 1;
+  }
+  const est = billing.estimateBalanceExhaustion({
+    balanceMinutes: 100, onMinutes: on, offMinutes: off, now: 0
+  });
+  console.log('  S0 三方对照：');
+  console.log(`    物理逐分钟扣费 : ${fmtMin(deadAt)} (${deadAt} min)`);
+  console.log(`    作者单步算法   : ${fmtMin(CYCLE + 80 / (on / CYCLE))} (150 min，= 旧公式)`);
+  console.log(`    0.9.46 闭式    : ${fmtMin(est.usableWallMinutes)} (${est.usableWallMinutes} min)`);
+  check('S0 作者例子：公式 == 逐分钟物理烧穿', est.usableWallMinutes === deadAt,
+    `公式=${est.usableWallMinutes}min 物理=${deadAt}min`);
 }
 
 // ---- 汇总 ----
