@@ -3,7 +3,7 @@
 //   S1 常量守卫——模块 T_COMFORT_C 必须是 25，防止对错构建跑数；
 //   S2 独立复算——用脚本内联 Magnus/Steadman（不调用模块函数）重算 HKO 用例，
 //      与模块输出对拍到 1e-9，证明「模块→脚本」链路一致；
-//   S3 边界反证——二分求连转翻转温度，核对与注释门槛（体感 33.83/38.25°C）一致。
+//   S3 边界反证——二分求连转翻转温度，核对与注释门槛（体感 34.17/38.75°C）一致。
 // 用法：node tools/probe-zero25.mjs
 import smartMode from '../smart-mode.js';
 
@@ -177,26 +177,26 @@ for (const [name, input] of fixtures) {
       if (isRT(mid)) hi = mid; else lo = mid;
     }
     const flip = (lo + hi) / 2;
-    // 理论翻转点：rounded(K·2·(AT−25)) > 26 ⇔ AT ≥ 26.5/(K·2)+25；露点24 → 0.33e=10.078，静风 → T = AT − 0.33·e(24) + 4
+    // 理论翻转点：rounded(K·2·(AT−25)) > 27 ⇔ AT ≥ 27.5/(K·2)+25；露点24 → 0.33e≈9.84，静风 → T = AT − 0.33·e(24) + 4
     const e24 = 6.112 * Math.exp((17.67 * 24) / (24 + 243.5));
-    const tTheory = 26.5 / (1.5 * 2) + 25 - 0.33 * e24 + 4;
+    const tTheory = 27.5 / (1.5 * 2) + 25 - 0.33 * e24 + 4;
     check('S3 连转翻转温度 vs 理论', Math.abs(flip - tTheory) < 1e-6,
       `flip=${flip.toFixed(4)} theory=${tTheory.toFixed(4)}`);
   }
-  // 档 5（K=1.0）连转门槛：AT ≥ 26.5/(1.0·2)+25 = 38.25°C；露点24单点 → 室外 T ≥ 32.41°C 才连转。
-  // （首版断言误用「室内等价」对照，已修正：32°C 不连转、32.5°C 连转。）
+  // 档 5（K=1.0）连转门槛：AT ≥ 27.5/(1.0·2)+25 = 38.75°C；露点24单点 → 室外 T ≥ 32.91°C 才连转。
+  // （首版断言误用「室内等价」对照，已修正；0.9.45 连转线上调后上侧样例从 32.5°C 移到 33°C。）
   const e24 = 6.112 * Math.exp((17.67 * 24) / (24 + 243.5));
-  const flipS5 = 26.5 / (1.0 * 2) + 25 - 0.33 * e24 + 4;
+  const flipS5 = 27.5 / (1.0 * 2) + 25 - 0.33 * e24 + 4;
   const below = smartMode.computeSmartOnMinutes({
     sensitivity: 5, temperature: 32,
     observations: [{ t: rtNight, c: 32 }], nowMs: rtNight
   });
   const above = smartMode.computeSmartOnMinutes({
-    sensitivity: 5, temperature: 32.5,
-    observations: [{ t: rtNight, c: 32.5 }], nowMs: rtNight
+    sensitivity: 5, temperature: 33,
+    observations: [{ t: rtNight, c: 33 }], nowMs: rtNight
   });
   check('S3 档5 门槛下 32°C 不连转', below.runThrough !== true, `on=${below.onMinutes}`);
-  check('S3 档5 门槛上 32.5°C 连转', above.runThrough === true, `flipTheory=${flipS5.toFixed(4)}`);
+  check('S3 档5 门槛上 33°C 连转', above.runThrough === true, `flipTheory=${flipS5.toFixed(4)}`);
 }
 
 console.log(failed === 0 ? '\n自检全部通过' : `\n自检失败 ${failed} 项`);

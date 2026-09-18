@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.44 |
+| 版本 | 0.9.45 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.44 更新说明
+## 0.9.45 更新说明
+
+### 中文
+
+连转触发线上调：智能控制的「需求折算」触发线从超过 26 分钟改为超过 27 分钟——炎热边缘工况不再轻易进入压缩机不停机的整周期连转，而是维持每半小时 25/5 的占空比封顶；满档连转门槛从体感约 33.8°C 上移到约 34.2°C（折合室内约 28.3°C）。
+
+### English
+
+The run-through trigger line moves up: smart mode now requires demand above 27 minutes (previously 26) before keeping the compressor running non-stop, so borderline hot conditions stay on the 25/5 duty-cycle cap instead; the full-cycle threshold rises from ≈33.8°C to ≈34.2°C apparent (≈28.3°C indoor).
+
+## Previous release notes
 
 ### 中文
 
@@ -446,12 +456,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.44.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.45.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.44.zip`。
+2. 上传 `releases/ac-ust-v0.9.45.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

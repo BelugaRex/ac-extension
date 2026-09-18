@@ -411,7 +411,7 @@ async function runTests() {
   assertPass(smartCold.valid === true && smartCold.onMinutes === 0,
     'smart: 冷天 T_in=18 体感 23.8 → 需求 −2.3 下限截断 → 不开启');
 
-  // 极热 + 满灵敏度 → 连轴转 30/0（建议超 26 分钟则整周期开启）
+  // 极热 + 满灵敏度 → 连轴转 30/0（建议超 27 分钟则整周期开启）
   const smartHot = smartMode.computeSmartOnMinutes({
     sensitivity: 10, temperature: 35,
     observations: [{ t: rtNight, c: 35 }], nowMs: rtNight
@@ -420,23 +420,31 @@ async function runTests() {
       && smartHot.onMinutes === 30 && smartHot.offMinutes === 0,
     'smart: 极热满灵敏度 → 连轴转 30/0，顺延到下一半点重估');
 
-  // 需求折算落在 [25.5, 26.5) → 仍 25/5，不误入连轴转（T_in = 27.8 → tRaw 25.93）
+  // 需求折算落在 [25.5, 27.5) → 25/5 封顶，不误入连轴转：
+  // T_in = 27.8 → tRaw 25.93（round 26）、T_in = 28.0 → tRaw 26.53（round 27）双双留在线下
   const smartHotEdge = smartMode.computeSmartOnMinutes({
     sensitivity: 10, temperature: 27.8,
     observations: [{ t: rtNight, c: 27.8 }], nowMs: rtNight
   });
   assertPass(smartHotEdge.runThrough !== true
       && smartHotEdge.onMinutes === 25 && smartHotEdge.offMinutes === 5,
-    'smart: tRaw<26.5 仍 25/5，不误入连轴转');
-
-  // 需求折算超过 26 → 整周期连转（tRaw ≥ 26.5 才 30/0 的上侧边界，T_in = 28.0 → tRaw 26.53）
-  const smartHotEdge26 = smartMode.computeSmartOnMinutes({
+    'smart: tRaw 25.93（round 26）→ 25/5，不误入连轴转');
+  const smartHotEdge27DeadBand = smartMode.computeSmartOnMinutes({
     sensitivity: 10, temperature: 28.0,
     observations: [{ t: rtNight, c: 28.0 }], nowMs: rtNight
   });
-  assertPass(smartHotEdge26.runThrough === true
-      && smartHotEdge26.onMinutes === 30 && smartHotEdge26.offMinutes === 0,
-    'smart: 需求折算 26.53 → 超过 26 → 整周期连轴转');
+  assertPass(smartHotEdge27DeadBand.runThrough !== true
+      && smartHotEdge27DeadBand.onMinutes === 25 && smartHotEdge27DeadBand.offMinutes === 5,
+    'smart: tRaw 26.53（round 27）0.9.45 起留在线下 → 25/5 封顶');
+
+  // 需求折算超过 27 → 整周期连转（tRaw ≥ 27.5 才 30/0 的上侧边界，T_in = 28.4 → tRaw 27.73）
+  const smartHotEdge27 = smartMode.computeSmartOnMinutes({
+    sensitivity: 10, temperature: 28.4,
+    observations: [{ t: rtNight, c: 28.4 }], nowMs: rtNight
+  });
+  assertPass(smartHotEdge27.runThrough === true
+      && smartHotEdge27.onMinutes === 30 && smartHotEdge27.offMinutes === 0,
+    'smart: 需求折算 27.73 → 超过 27 → 整周期连轴转');
 
   // EWMA 序列 + 满灵敏度 → 需求 47.2 → 连轴转（观测序列整体 +4°C 抬升 T_in）
   const smartRunThroughEwma = smartMode.computeSmartOnMinutes({
@@ -448,21 +456,21 @@ async function runTests() {
       && smartRunThroughEwma.onMinutes === 30 && smartRunThroughEwma.offMinutes === 0,
     'runThrough: EWMA 序列 + 满灵敏度需求 47.2 → 整周期连转');
 
-  // 湿度阶梯：同温同档，露点决定是否连轴转（零点 25 湿热侧仍可达连转）
+  // 湿度阶梯：同温同档，露点决定是否连轴转（零点 25 + 线 27 湿热侧仍可达连转）
   const hotHumidS7 = smartMode.computeSmartOnMinutes({
-    sensitivity: 7, temperature: 29,
-    observations: [{ t: rtNight, c: 29 }], nowMs: rtNight, dewPointC: 26
+    sensitivity: 7, temperature: 29.4,
+    observations: [{ t: rtNight, c: 29.4 }], nowMs: rtNight, dewPointC: 26
   });
   assertPass(hotHumidS7.valid === true && hotHumidS7.runThrough === true
       && hotHumidS7.onMinutes === 30 && hotHumidS7.offMinutes === 0,
-    'hotNight: 湿热（露点 26）29°C 7 档 → 需求 26.6 → 连轴转 30/0');
+    'hotNight: 湿热（露点 26）29.4°C 7 档 → 需求 27.58 → 连轴转 30/0');
   const hotDryS7 = smartMode.computeSmartOnMinutes({
-    sensitivity: 7, temperature: 29,
-    observations: [{ t: rtNight, c: 29 }], nowMs: rtNight, dewPointC: 18
+    sensitivity: 7, temperature: 29.4,
+    observations: [{ t: rtNight, c: 29.4 }], nowMs: rtNight, dewPointC: 18
   });
   assertPass(hotDryS7.runThrough !== true
-      && hotDryS7.onMinutes === 16 && hotDryS7.offMinutes === 14,
-    'hotNight: 干热（露点 18）29°C 7 档 → 16/14（湿度降低需求）');
+      && hotDryS7.onMinutes === 17 && hotDryS7.offMinutes === 13,
+    'hotNight: 干热（露点 18）29.4°C 7 档 → 17/13（湿度降低需求）');
   // 热夜线以下：湿度仍影响时长（同温不同露点）
   const belowLineHumid = smartMode.computeSmartOnMinutes({
     sensitivity: 5, temperature: 26.5,
