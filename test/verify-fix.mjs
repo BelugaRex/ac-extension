@@ -1323,11 +1323,13 @@ async function runTests() {
     offMinutes: 45,
     now: estimateNow
   });
+  // 离散周期精确解（0.9.46）：60 = 4 × 15 恰好整除，末轮 on 窗口内烧穿、
+  // 不再消耗第 4 轮的 45 分钟关机窗 → 60 + 3 × 45 = 195（旧连续外推 240 偏晚 45）。
   assertPass(balanceEstimate?.dutyCycle === 0.25
-      && balanceEstimate?.usableWallMinutes === 240
-      && balanceEstimate?.estimatedAt === estimateNow + 240 * 60000,
-    '5i: 余额按 PWM 占空比折算为墙钟可用时间');
-  assertPass(balanceEstimate?.displayAt === new Date(2026, 7, 2, 14, 30, 0, 0).getTime()
+      && balanceEstimate?.usableWallMinutes === 195
+      && balanceEstimate?.estimatedAt === estimateNow + 195 * 60000,
+    '5i: 余额按离散周期折算（先扣整轮、不足一轮按余额烧穿）');
+  assertPass(balanceEstimate?.displayAt === new Date(2026, 7, 2, 13, 45, 0, 0).getTime()
       && estimateBalanceExhaustion({ balanceMinutes: 60, onMinutes: 0, offMinutes: 45 }) === null,
     '5i: 估算展示到分钟，并拒绝无效 PWM 配置');
   // 连轴转（off = 0）是智能模式满负荷的合法工况：duty = 1，可用墙钟 = 余额。
@@ -1368,13 +1370,14 @@ async function runTests() {
       }) === null,
     '5i: 缺失/空字符串字段不得被当作 0 分钟（尤其 off=0 的连轴转语义）');
   // 智能模式同构：等效 on 分钟 τ 折算成 (on, off) 后走同一条 PWM 公式。
-  assertPass(Math.abs(estimateBalanceExhaustion({
+  // ⌈120 / 27.5⌉ = 5 → 120 + 4 × 2.5 = 130（旧连续外推 130.909…）。
+  assertPass(estimateBalanceExhaustion({
     balanceMinutes: 120,
     onMinutes: 27.5,
     offMinutes: 2.5,
     now: estimateNow
-  })?.usableWallMinutes - 120 * 30 / 27.5) < 1e-9,
-    '5i: 智能 τ 与 PWM 共用同一公式（可用墙钟 = 余额 × CYCLE / τ）');
+  })?.usableWallMinutes === 130,
+    '5i: 智能 τ 与 PWM 共用同一离散公式（可用墙钟 = 余额 + (⌈余额/τ⌉−1)·off）');
   assertPass(isBalanceEstimateUrgent(0)
       && isBalanceEstimateUrgent(1440)
       && !isBalanceEstimateUrgent(1440.01)

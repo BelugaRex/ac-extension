@@ -50,8 +50,27 @@
     //
     // 智能模式传的是等效 on 分钟 τ（τ = CYCLE × duty），与 PWM 同构：
     //   estimateBalanceExhaustion({ onMinutes: τ, offMinutes: CYCLE − τ })
+    //
+    // 0.9.46 起为离散周期精确解（作者 2026-09-19 提出的「先扣本轮周期所需，
+    // 不够按余额烧穿，够则扣完本轮、下一轮继续」递推的闭式）：
+    //   exhaust = balance + (m − 1) · off，m = ⌈balance / on⌉
+    //   - balance ≤ on（m = 1）：本轮即烧穿，可用墙钟 = 余额本身（开机时段
+    //     1 余额分钟 / 1 墙钟分钟）。
+    //   - off = 0：退化为可用墙钟 = 余额（duty = 1），与连转语义自然相接。
+    //   - 旧连续外推 balance · CYCLE / on 恒偏晚 off · (balance mod on) / on
+    //     ≤ off 分钟（模拟探针 tools/probe-estimate-sim.mjs 稳态 2.18min
+    //     工件的来源），精确解下稳态误差为 0。
     const dutyCycle = on / (on + off);
-    const usableWallMinutes = balance / dutyCycle;
+    let usableWallMinutes;
+    if (balance === 0) {
+      usableWallMinutes = 0;
+    } else {
+      const quotient = Math.floor(balance / on);
+      const remainder = balance - quotient * on;
+      // m − 1：整倍数时最后一轮的 off 时段不被消耗，少算一个关机窗。
+      const completedRuns = remainder > 1e-9 ? quotient : quotient - 1;
+      usableWallMinutes = balance + completedRuns * off;
+    }
     const estimatedAt = nowMs + usableWallMinutes * 60000;
     const displayDate = new Date(estimatedAt);
     displayDate.setSeconds(0, 0);
