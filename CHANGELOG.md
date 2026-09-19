@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.49
+
+- 新增 smart-wind-missing 诊断事件（承接 0.9.48 换站后风仍取将军澳、清水湾无风速
+  仪）：温湿解析正常但风源缺 TKO 行或值非法时 fail-open 静风（w=0）与「真没风」
+  在控制上同形，现场无法归因（无风扫描实测全天多开 15.2% 且白添 11 次连转）。
+  现由 parseTseungKwanOWeather 返回 windFallback 标记，fetchSmartWeather 记一条
+  warn 诊断事件供医生报告取证；单飞 + 1h TTL 限制下最多约每小时一条，不动任何
+  控制行为。
+- 诊断行文案消歧（0.9.44 diagnosePageTimerEmpty 同手法，zh+en 同步）：
+  「天气缓存已过期」说明失败后果（预取失败不中断控制，沿用最近成功方案，目标不
+  匹配的本周期按安全时长）；「天气缓存缺失」说明暂按手动时长运行、拉取成功后
+  自动恢复；「心跳停止」去掉「SW 可能被冻结」的猜测措辞，改为被系统挂起属预
+  期、恢复后自动续跑。
+- 主回归 760→764（smart-mode-cases +2：windFallback 真/假路径；verify-fix +2：
+  windFallback=false 不复位误报钉 + background 记事件源码钉）；架构 327、
+  run-all 5/5 通过。版本 bump 0.9.49（PATCH，agent 权限内，参照 0.9.44 诊断文
+  案消歧先例）。
+
 ## 0.9.48
 
 - 智能模式温湿数据源由将军澳（Tseung Kwan O）换清水湾（Clear Water Bay）（作者

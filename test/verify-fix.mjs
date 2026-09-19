@@ -639,12 +639,15 @@ async function runTests() {
     temperatureCsv: 'Date time,Automatic Weather Station,Temperature\n202608241510,Tseung Kwan O,32.6\n',
     humidityCsv: 'Date time,Automatic Weather Station,Humidity\n202608241510,Tseung Kwan O,67\n'
   }) === null, 'smart: 温湿缺 CWB 行时拒绝回退 TKO 温湿（0.9.48 混站隔离）');
-  assertPass(smartMode.parseTseungKwanOWeather({
+  const windFallbackCase = smartMode.parseTseungKwanOWeather({
     temperatureCsv: 'Date time,Automatic Weather Station,Temperature\n202608241510,Clear Water Bay,32.6\n',
     humidityCsv: 'Date time,Automatic Weather Station,Humidity\n202608241510,Clear Water Bay,67\n',
     windCsv: 'Date time,Automatic Weather Station,Direction,Speed,Gust\n202608241510,Sai Kung,South,10,21\n'
-  })?.windSpeedMs === 0,
-    'smart: 风缺 TKO 行时 fail-open 静风（0.9.48）');
+  });
+  assertPass(windFallbackCase?.windSpeedMs === 0 && windFallbackCase?.windFallback === true,
+    'smart: 风缺 TKO 行时 fail-open 静风并标记 windFallback（0.9.48 行为 / 0.9.49 取证）');
+  assertPass(hkoWeather?.windFallback === false,
+    'smart: 风取到 TKO 行时 windFallback=false（0.9.49 正常路径不复位误报）');
 
   const preparedBoundary = new Date(2026, 7, 24, 16, 30, 0, 0).getTime();
   const preparedWeather = {
@@ -1963,6 +1966,17 @@ async function runTests() {
       && !popupJs.includes('rainMm')
       && backgroundSource.includes('parseTseungKwanOWeather({'),
     'smart: background 仅并行接入 HKO 温度/湿度/风三个官方源');
+
+  // 0.9.49：风 fail-open（缺 TKO 行）必须落 smart-wind-missing 诊断事件，否则
+  // 现场把「风源缺行」误当「真没风」，无风扫描的 15.2% 偏差无法归因。
+  const smartWeatherFetchBlock = backgroundSource.slice(
+    backgroundSource.indexOf('async function fetchSmartWeather() {'),
+    backgroundSource.indexOf('async function readStoredSmartWeather()')
+  );
+  assertPass(smartWeatherFetchBlock.includes('parsed.windFallback === true')
+      && smartWeatherFetchBlock.includes("appendDiagnosticLog('warn', 'smart-wind-missing'")
+      && countOccurrences(backgroundSource, "'smart-wind-missing'") >= 1,
+    'smart: 风 fail-open 时记 smart-wind-missing 诊断事件（0.9.49）');
 
   const mainWorldBridgeStart = contentSource.indexOf('function requestMainWorldResult({');
   const mainWorldBridgeEnd = contentSource.indexOf('\n// ----- 等待开关元素出现', mainWorldBridgeStart);

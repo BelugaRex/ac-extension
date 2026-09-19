@@ -217,7 +217,8 @@
     const relativeHumidity = finiteNumber(humidityRow?.[2]);
     if (temperature === null || relativeHumidity === null) return null;
 
-    const windSpeedKmh = finiteNumber(findStationCsvRow(windCsv, HKO_SMART_STATION_WIND)?.[3]);
+    const windRow = findStationCsvRow(windCsv, HKO_SMART_STATION_WIND);
+    const windSpeedKmh = finiteNumber(windRow?.[3]);
     const dewPoint = deriveDewPoint(temperature, relativeHumidity);
     if (dewPoint === null) return null;
 
@@ -226,7 +227,11 @@
       relativeHumidity,
       dewPoint,
       observedAt: parseCsvObservedAt(temperatureRow),
-      windSpeedMs: windSpeedKmh === null ? 0 : windSpeedKmh / 3.6
+      windSpeedMs: windSpeedKmh === null ? 0 : windSpeedKmh / 3.6,
+      // 0.9.49：风缺 TKO 行或值非法时 fail-open 静风（w=0），但「真没风」与
+      // 「风源缺行」在控制上同形、现场无法区分。此标记仅供后台记
+      // smart-wind-missing 诊断事件取证，不参与任何控制计算。
+      windFallback: windSpeedKmh === null
     };
   }
 

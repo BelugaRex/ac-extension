@@ -1148,6 +1148,14 @@ async function fetchSmartWeather() {
     windCsv
   });
   if (!parsed) throw new Error('清水湾/将军澳天气数据缺失或格式异常');
+  // 0.9.49：风 fail-open 静风与「真没风」同形，现场分不清是海面真静风还是 TKO
+  // 风源缺行/值非法。缺行时记一条 warn 诊断事件取证；不动控制行为。单飞 + 1h TTL
+  // 限制下最多约每小时一条，不会刷爆 50 条环形缓冲。站名与 smart-mode.js 的
+  // HKO_SMART_STATION_WIND 常量保持一致（该常量模块内私有，此处镜像进文案）。
+  if (parsed.windFallback === true) {
+    void appendDiagnosticLog('warn', 'smart-wind-missing', new Error(
+      '风源缺将军澳（Tseung Kwan O）行或值非法，fail-open 静风 w=0'));
+  }
   return { fetchedAt: Date.now(), ...parsed };
 }
 

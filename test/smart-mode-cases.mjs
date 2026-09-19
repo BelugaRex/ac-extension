@@ -200,6 +200,15 @@ export function runSmartModeCases(assertPass) {
       && Number.isFinite(hkoWeather.dewPoint),
     'smart: HKO 三源解析（温湿 CWB、风 TKO）并推导露点，记录源数据观测时刻（HKT）');
 
+  assertPass(hkoWeather?.windFallback === false,
+    'smart: 风取到 TKO 行时 windFallback=false（0.9.49 诊断标记）');
+  assertPass(smartMode.parseTseungKwanOWeather({
+    temperatureCsv: 'Date time,Automatic Weather Station,Temperature\n202608241510,Clear Water Bay,32.6\n',
+    humidityCsv: 'Date time,Automatic Weather Station,Humidity\n202608241510,Clear Water Bay,67\n',
+    windCsv: 'Date time,Automatic Weather Station,Direction,Speed,Gust\n202608241510,Sai Kung,South,10,21\n'
+  })?.windFallback === true,
+    'smart: 风缺 TKO 行时 windFallback=true（0.9.49 供后台记 smart-wind-missing）');
+
   assertPass(smartMode.parseTseungKwanOWeather({
     temperatureCsv: 'Date time,Automatic Weather Station,Temperature\n202608241510,Sai Kung,33.3\n',
     humidityCsv: 'Date time,Automatic Weather Station,Humidity\n202608241510,Clear Water Bay,67\n'

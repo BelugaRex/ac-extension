@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.48 |
+| 版本 | 0.9.49 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,15 +23,15 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.48 更新说明
+## 0.9.49 更新说明
 
 ### 中文
 
-智能模式的天气数据改取香港天文台**清水湾（Clear Water Bay）站**的气温与相对湿度——该站与 HKUST 同处清水湾、临海低密度，比原将军澳市区站更贴近校园实际环境（炎热下午实测可低约 2°C），炎热时段的开机建议因此更准。风速数据继续取将军澳站（清水湾站不测风）。所有控制逻辑与计算链路不变，取数开销不变（同一批数据、只是选用更近的站点）。
+诊断与稳定性改进：新增「风数据缺失」诊断记录——风速数据源缺行时会在医生检查报告中留证（控制行为不受影响，照常运行）；天气缓存与心跳相关的诊断行文案消歧，明确写明失败时的实际行为（控制不中断、按安全时长或手动时长继续），不再让人误读为扩展损坏。
 
 ### English
 
-Smart mode now reads temperature and relative humidity from the Observatory's **Clear Water Bay** station instead of the urban Tseung Kwan O station. Clear Water Bay sits on the same bay as HKUST with low-density coastal exposure, so it tracks campus conditions more closely (about 2 °C cooler on hot afternoons), making midday run-time suggestions more accurate. Wind data continues to come from the Tseung Kwan O station, since Clear Water Bay has no anemometer. The control pipeline and data-fetch cost are unchanged — only the station read from the same feeds.
+Diagnostics and reliability improvements: a new "wind data missing" diagnostic record — when the wind data source is missing an entry, the doctor report now keeps evidence of it (control behavior is unaffected); weather-cache and heartbeat diagnostic rows now state what actually happens on failure (control continues on the safe duration or manual duration), so they are no longer misread as extension malfunctions.
 
 ## Previous release notes
 
@@ -466,12 +466,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.48.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.49.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.48.zip`。
+2. 上传 `releases/ac-ust-v0.9.49.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
