@@ -1606,10 +1606,19 @@ btnDiagnose.addEventListener('click', async () => {
         if (pt && pt.success !== false && pt.invalidTarget !== true && pt.found && pt.value) {
             const expectation = getDiagnosticPageTimerExpectation(s, effectiveNextTriggerAt);
             const expectedAt = expectation.targetAt;
-            // 无法计算期望（如 state=on 但实际 AC 已运行、定时器已设）时，定时器已设即为正常，不判错。
-            add(expectedAt <= 0
-                || formatDiagnosticPageTimerValue(expectedAt) === String(pt.value).trim(),
-              t('diagnosePageTimerExpr', pt.value, fmt(expectedAt), modeState));
+            // 0.9.50 消歧：旧版一个文案混三态（匹配绿 / 期望算不出绿 / 不一致红），
+            // 读者看到 ❌ 第一反应是「扩展坏了」。实际不一致多为良性瞬态（天气刷新
+            // 重算目标、跨设备写入时差、补设在途），保险丝通道由看门狗 ≤5 分钟自愈、
+            // 下一边界自动校正。分流三个文案把后果说清；判定逻辑不动。
+            if (expectedAt <= 0) {
+              // 无法计算期望（如 state=on 但实际 AC 已运行、定时器已设）时，定时器
+              // 已设即为正常；绿的理由与「真匹配」分开陈述。
+              add(true, t('diagnosePageTimerSetNoExpect', pt.value, modeState));
+            } else if (formatDiagnosticPageTimerValue(expectedAt) === String(pt.value).trim()) {
+              add(true, t('diagnosePageTimerExpr', pt.value, fmt(expectedAt), modeState));
+            } else {
+              add(false, t('diagnosePageTimerMismatch', pt.value, fmt(expectedAt), modeState));
+            }
         } else if (pt?.success === false || pt?.invalidTarget === true) {
           add(false, t('diagnosePageTimerFail') + String(pt.error || '').slice(0,60));
         } else {
