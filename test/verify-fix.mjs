@@ -611,12 +611,12 @@ async function runTests() {
   assertPass(smartDew !== null && Math.abs(smartDew - 26.2) < 0.5,
     'smart: deriveDewPoint(30°C, 80%) ≈ 26.2°C');
 
-  // 将军澳 JKB 三源解析：同站温湿度、风速 km/h→m/s
+  // HKO 三源解析：温湿取 Clear Water Bay（0.9.48 混站）、风取 Tseung Kwan O
   const hkoWeather = smartMode.parseTseungKwanOWeather({
     temperatureCsv: '\uFEFFDate time,Automatic Weather Station,Air Temperature(degree Celsius)\r\n'
-      + '202608241510,Sai Kung,33.3\r\n202608241510,Tseung Kwan O,32.6\r\n',
+      + '202608241510,Sai Kung,33.3\r\n202608241510,Clear Water Bay,32.6\r\n',
     humidityCsv: 'Date time,Automatic Weather Station,Relative Humidity(percent)\n'
-      + '202608241510,HK Observatory,73\n202608241510,Tseung Kwan O,67\n',
+      + '202608241510,HK Observatory,73\n202608241510,Clear Water Bay,67\n',
     windCsv: 'Date time,Automatic Weather Station,Direction,Speed,Gust\n'
       + '202608241510,Sai Kung,South,10,21\n202608241510,Tseung Kwan O,Southwest,16,26\n'
   });
@@ -627,12 +627,24 @@ async function runTests() {
       && hkoWeather.observedAt === Date.UTC(2026, 7, 24, 15, 10) - 8 * 60 * 60 * 1000
       && !('rainMm' in hkoWeather)
       && Number.isFinite(hkoWeather.dewPoint),
-    'smart: JKB 三源解析使用同站温湿度/风并推导露点，记录源数据观测时刻（HKT）');
+    'smart: HKO 三源解析（温湿 CWB、风 TKO）并推导露点，记录源数据观测时刻（HKT）');
 
   assertPass(smartMode.parseTseungKwanOWeather({
     temperatureCsv: 'Date time,Automatic Weather Station,Temperature\n202608241510,Sai Kung,33.3\n',
+    humidityCsv: 'Date time,Automatic Weather Station,Humidity\n202608241510,Clear Water Bay,67\n'
+  }) === null, 'smart: 缺少 CWB 气温时拒绝借用其他站点');
+  // 混站隔离钉：温湿行只有 TKO（无 CWB）时必须拒绝，不能 silently 回退将军澳温湿；
+  // 风缺 TKO 行则 fail-open 静风（w=0）——与 computeSmartOnMinutes 的既有约定一致。
+  assertPass(smartMode.parseTseungKwanOWeather({
+    temperatureCsv: 'Date time,Automatic Weather Station,Temperature\n202608241510,Tseung Kwan O,32.6\n',
     humidityCsv: 'Date time,Automatic Weather Station,Humidity\n202608241510,Tseung Kwan O,67\n'
-  }) === null, 'smart: 缺少 JKB 气温时拒绝借用其他站点');
+  }) === null, 'smart: 温湿缺 CWB 行时拒绝回退 TKO 温湿（0.9.48 混站隔离）');
+  assertPass(smartMode.parseTseungKwanOWeather({
+    temperatureCsv: 'Date time,Automatic Weather Station,Temperature\n202608241510,Clear Water Bay,32.6\n',
+    humidityCsv: 'Date time,Automatic Weather Station,Humidity\n202608241510,Clear Water Bay,67\n',
+    windCsv: 'Date time,Automatic Weather Station,Direction,Speed,Gust\n202608241510,Sai Kung,South,10,21\n'
+  })?.windSpeedMs === 0,
+    'smart: 风缺 TKO 行时 fail-open 静风（0.9.48）');
 
   const preparedBoundary = new Date(2026, 7, 24, 16, 30, 0, 0).getTime();
   const preparedWeather = {
@@ -1950,7 +1962,7 @@ async function runTests() {
       && !backgroundSource.includes('rainMm')
       && !popupJs.includes('rainMm')
       && backgroundSource.includes('parseTseungKwanOWeather({'),
-    'smart: background 仅并行接入 JKB 温度/湿度/风三个官方源');
+    'smart: background 仅并行接入 HKO 温度/湿度/风三个官方源');
 
   const mainWorldBridgeStart = contentSource.indexOf('function requestMainWorldResult({');
   const mainWorldBridgeEnd = contentSource.indexOf('\n// ----- 等待开关元素出现', mainWorldBridgeStart);
@@ -4419,13 +4431,13 @@ return { reapplySmartSensitivityNow };`
   const smartSafetyRetryMarkerSource = extractSourceSection(
     backgroundSource,
     'function markSmartOnSafetyTimerRetry() {',
-    '\n// ===== 智能模式：将军澳 JKB 天气取数',
+    '\n// ===== 智能模式：HKO 天气取数',
     'markSmartOnSafetyTimerRetry'
   );
   const pwmRetryMarkerSource = extractSourceSection(
     backgroundSource,
     'function markPwmRetry(kind) {',
-    '\n// ===== 智能模式：将军澳 JKB 天气取数',
+    '\n// ===== 智能模式：HKO 天气取数',
     'markPwmRetry'
   );
   const safetyRetryNow = new Date(2026, 7, 17, 13, 45, 0, 0).getTime();

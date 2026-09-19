@@ -96,9 +96,9 @@ const fixtures = [
   ['HKO 32.6/RH67     s5  T=32.6 dew=逆推 w=16km/h', (() => {
     const w = smartMode.parseTseungKwanOWeather({
       temperatureCsv: '\uFEFFDate time,Automatic Weather Station,Air Temperature(degree Celsius)\r\n'
-        + '202608241510,Sai Kung,33.3\r\n202608241510,Tseung Kwan O,32.6\r\n',
+        + '202608241510,Sai Kung,33.3\r\n202608241510,Clear Water Bay,32.6\r\n',
       humidityCsv: 'Date time,Automatic Weather Station,Relative Humidity(percent)\n'
-        + '202608241510,HK Observatory,73\n202608241510,Tseung Kwan O,67\n',
+        + '202608241510,HK Observatory,73\n202608241510,Clear Water Bay,67\n',
       windCsv: 'Date time,Automatic Weather Station,Direction,Speed,Gust\n'
         + '202608241510,Sai Kung,South,10,21\n202608241510,Tseung Kwan O,Southwest,16,26\n'
     });
@@ -111,9 +111,9 @@ const fixtures = [
   ['HKO 32.6/RH55     s5  T=32.6 dew=逆推 w=16km/h', (() => {
     const w = smartMode.parseTseungKwanOWeather({
       temperatureCsv: '\uFEFFDate time,Automatic Weather Station,Air Temperature(degree Celsius)\r\n'
-        + '202608241510,Sai Kung,33.3\r\n202608241510,Tseung Kwan O,32.6\r\n',
+        + '202608241510,Sai Kung,33.3\r\n202608241510,Clear Water Bay,32.6\r\n',
       humidityCsv: 'Date time,Automatic Weather Station,Relative Humidity(percent)\n'
-        + '202608241510,HK Observatory,73\n202608241510,Tseung Kwan O,55\n',
+        + '202608241510,HK Observatory,73\n202608241510,Clear Water Bay,55\n',
       windCsv: 'Date time,Automatic Weather Station,Direction,Speed,Gust\n'
         + '202608241510,Sai Kung,South,10,21\n202608241510,Tseung Kwan O,Southwest,16,26\n'
     });
@@ -145,9 +145,9 @@ for (const [name, input] of fixtures) {
   const tRaw = 1.0 * 2 * (atIn - 25);                        // K=1.0（档5），零点 25
   const w = smartMode.parseTseungKwanOWeather({
     temperatureCsv: '\uFEFFDate time,Automatic Weather Station,Air Temperature(degree Celsius)\r\n'
-      + '202608241510,Sai Kung,33.3\r\n202608241510,Tseung Kwan O,32.6\r\n',
+      + '202608241510,Sai Kung,33.3\r\n202608241510,Clear Water Bay,32.6\r\n',
     humidityCsv: 'Date time,Automatic Weather Station,Relative Humidity(percent)\n'
-      + '202608241510,HK Observatory,73\n202608241510,Tseung Kwan O,55\n',
+      + '202608241510,HK Observatory,73\n202608241510,Clear Water Bay,55\n',
     windCsv: 'Date time,Automatic Weather Station,Direction,Speed,Gust\n'
       + '202608241510,Sai Kung,South,10,21\n202608241510,Tseung Kwan O,Southwest,16,26\n'
   });

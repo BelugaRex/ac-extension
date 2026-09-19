@@ -156,10 +156,19 @@
     return rounded;
   }
 
-  // ---- 将军澳 JKB 独立实时数据源解析 ----
-  // 香港天文台分别提供气温、相对湿度与 10 分钟平均风；
-  // 三个源都按站名精确选 Tseung Kwan O，避免把天文台湿度或静风混入。
-  const HKO_SMART_STATION = 'Tseung Kwan O';
+  // ---- HKO regional-weather 实时数据源解析 ----
+  // 香港天文台分别提供气温、相对湿度与 10 分钟平均风。
+  // 0.9.48 起温湿改取 Clear Water Bay（作者 2026-09-19 拍板）：该站与 UST 同处
+  // 清水湾、低密度临海暴露，实测白天比将军澳市镇凉 2.4°C / 湿 14 个 RH 点
+  // （15:20 31.1°C@54% vs 28.7°C@68%），而 TKO 作为 50 万人口新市镇的热岛会
+  // 让档 5 白天 on 系统性偏高 3~4min（连转误判风险）。风保留 TKO：CWB 无风速
+  // 仪（风源 30 站结构性缺席），缺风 fail-open 实测全天多开 15.2% 且凭空多
+  // 11 次连转（白天不连转一半靠 3m/s 海风压住），跨站沿用优于假装没风。
+  // 两站同时刻发布（HKO 三源协调生成，实测 Date time 一致），混站无时基错位。
+  // 注意：换站不改请求数——每份 CSV 一次返回全站（39/26/30 行，共 3.3KB），
+  // 三源并发实测 66ms，此处只改挑行站名。
+  const HKO_SMART_STATION_TEMP_RH = 'Clear Water Bay';
+  const HKO_SMART_STATION_WIND = 'Tseung Kwan O';
 
   function parseSimpleCsv(csvText) {
     if (typeof csvText !== 'string') return [];
@@ -176,10 +185,10 @@
       }));
   }
 
-  function findStationCsvRow(csvText) {
+  function findStationCsvRow(csvText, station) {
     return parseSimpleCsv(csvText)
       .slice(1)
-      .find(row => row[1] === HKO_SMART_STATION) || null;
+      .find(row => row[1] === station) || null;
   }
 
   // 返回 { temperature, relativeHumidity, dewPoint, windSpeedMs, observedAt }；
@@ -200,13 +209,15 @@
     humidityCsv,
     windCsv
   } = {}) {
-    const temperatureRow = findStationCsvRow(temperatureCsv);
-    const humidityRow = findStationCsvRow(humidityCsv);
+    // 温湿取 CWB（贴 UST 暴露），风取 TKO（CWB 无风速仪）——0.9.48 混站，
+    // 依据见上方 HKO_SMART_STATION_* 常量注释。函数名保留历史名（架构门禁钉名）。
+    const temperatureRow = findStationCsvRow(temperatureCsv, HKO_SMART_STATION_TEMP_RH);
+    const humidityRow = findStationCsvRow(humidityCsv, HKO_SMART_STATION_TEMP_RH);
     const temperature = finiteNumber(temperatureRow?.[2]);
     const relativeHumidity = finiteNumber(humidityRow?.[2]);
     if (temperature === null || relativeHumidity === null) return null;
 
-    const windSpeedKmh = finiteNumber(findStationCsvRow(windCsv)?.[3]);
+    const windSpeedKmh = finiteNumber(findStationCsvRow(windCsv, HKO_SMART_STATION_WIND)?.[3]);
     const dewPoint = deriveDewPoint(temperature, relativeHumidity);
     if (dewPoint === null) return null;
 

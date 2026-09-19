@@ -46,7 +46,7 @@ export function runPwmPhaseCases(assertPass) {
   );
 
   // 智能天气在 :25/:55 预取并绑定下一 :30/:00 控制边界；调度始终严格晚于 now。
-  // 槽位比边界提前 5 分钟：天文台 JKB 数据按 10 分钟一档发布且有 10~13 分钟滞后，
+  // 槽位比边界提前 5 分钟：天文台数据按 10 分钟一档发布且有 10~13 分钟滞后，
   // :25 能拿到 :10/:40 那一档，:20 会漏掉它；再往后挪只是白丢余量。
   const hourTime = (h, m, s = 0, ms = 0) => new Date(2026, 7, 17, h, m, s, ms).getTime();
   const smartSchedule = onMinutes => ({

@@ -1111,9 +1111,13 @@ function markPwmRetry(kind) {
   return true;
 }
 
-// ===== 智能模式：将军澳 JKB 天气取数 + 动态时长 =====
-// 香港天文台为将军澳提供独立的气温、相对湿度与 10 分钟平均风开放数据。
-// smart-mode.js 按同一站名精确合并三个源，并由 JKB 气温 + 湿度推导露点；天气仅作为
+// ===== 智能模式：HKO 天气取数 + 动态时长 =====
+// 香港天文台为清水湾（Clear Water Bay）提供独立的气温与相对湿度、为将军澳
+// （Tseung Kwan O）提供 10 分钟平均风开放数据。
+// 0.9.48 起（作者 2026-09-19 拍板）：温湿改取 Clear Water Bay（与 UST 同处清水湾、
+// 低密度临海，实测白天比将军澳市镇凉 2.4°C，修正 TKO 热岛导致的白天 on 系统性偏
+// 高），风仍取 Tseung Kwan O（CWB 无风速仪；缺风 fail-open 全天多开 15% 且白添
+// 11 次连转，跨站沿用更稳）。smart-mode.js 按两个站名分别挑行；天气仅作为
 // 本机运行态缓存，不进入 sync。
 const SMART_WEATHER_KEY = 'ac_smart_weather';
 const SMART_WEATHER_PLAN_KEY = 'ac_smart_weather_plan';
@@ -1143,7 +1147,7 @@ async function fetchSmartWeather() {
     humidityCsv,
     windCsv
   });
-  if (!parsed) throw new Error('将军澳天气数据缺失或格式异常');
+  if (!parsed) throw new Error('清水湾/将军澳天气数据缺失或格式异常');
   return { fetchedAt: Date.now(), ...parsed };
 }
 

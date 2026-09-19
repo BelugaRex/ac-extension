@@ -40,7 +40,7 @@ async function run() {
     humidityCsv,
     windCsv
   });
-  if (!weather) throw new Error('三个在线响应无法解析为 Tseung Kwan O 同站天气');
+  if (!weather) throw new Error('三个在线响应无法解析为温湿（Clear Water Bay）/风（Tseung Kwan O）天气');
   if (![weather.temperature, weather.relativeHumidity, weather.dewPoint,
     weather.windSpeedMs].every(Number.isFinite)) {
     throw new Error(`在线天气包含非有限值: ${JSON.stringify(weather)}`);

@@ -182,12 +182,12 @@ export function runSmartModeCases(assertPass) {
   assertPass(smartDew !== null && Math.abs(smartDew - 26.2) < 0.5,
     'smart: deriveDewPoint(30°C, 80%) ≈ 26.2°C');
 
-  // 将军澳 JKB 三源解析：同站温湿度、风速 km/h→m/s
+  // HKO 三源解析：温湿取 Clear Water Bay（0.9.48 混站）、风取 Tseung Kwan O
   const hkoWeather = smartMode.parseTseungKwanOWeather({
     temperatureCsv: '\uFEFFDate time,Automatic Weather Station,Air Temperature(degree Celsius)\r\n'
-      + '202608241510,Sai Kung,33.3\r\n202608241510,Tseung Kwan O,32.6\r\n',
+      + '202608241510,Sai Kung,33.3\r\n202608241510,Clear Water Bay,32.6\r\n',
     humidityCsv: 'Date time,Automatic Weather Station,Relative Humidity(percent)\n'
-      + '202608241510,HK Observatory,73\n202608241510,Tseung Kwan O,67\n',
+      + '202608241510,HK Observatory,73\n202608241510,Clear Water Bay,67\n',
     windCsv: 'Date time,Automatic Weather Station,Direction,Speed,Gust\n'
       + '202608241510,Sai Kung,South,10,21\n202608241510,Tseung Kwan O,Southwest,16,26\n'
   });
@@ -198,12 +198,12 @@ export function runSmartModeCases(assertPass) {
       && hkoWeather.observedAt === Date.UTC(2026, 7, 24, 15, 10) - 8 * 60 * 60 * 1000
       && !('rainMm' in hkoWeather)
       && Number.isFinite(hkoWeather.dewPoint),
-    'smart: JKB 三源解析使用同站温湿度/风并推导露点，记录源数据观测时刻（HKT）');
+    'smart: HKO 三源解析（温湿 CWB、风 TKO）并推导露点，记录源数据观测时刻（HKT）');
 
   assertPass(smartMode.parseTseungKwanOWeather({
     temperatureCsv: 'Date time,Automatic Weather Station,Temperature\n202608241510,Sai Kung,33.3\n',
-    humidityCsv: 'Date time,Automatic Weather Station,Humidity\n202608241510,Tseung Kwan O,67\n'
-  }) === null, 'smart: 缺少 JKB 气温时拒绝借用其他站点');
+    humidityCsv: 'Date time,Automatic Weather Station,Humidity\n202608241510,Clear Water Bay,67\n'
+  }) === null, 'smart: 缺少 CWB 气温时拒绝借用其他站点');
 
   const preparedBoundary = new Date(2026, 7, 24, 16, 30, 0, 0).getTime();
   const preparedWeather = {

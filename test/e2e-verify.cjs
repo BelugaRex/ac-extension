@@ -1425,9 +1425,9 @@ async function run() {
     const weatherBoundaryAt = weatherBoundary.getTime();
     const hkoFixtures = {
       temperature: '\uFEFFDate time,Automatic Weather Station,Air Temperature(degree Celsius)\r\n'
-        + '202608241510,Sai Kung,33.3\r\n202608241510,Tseung Kwan O,32.6\r\n',
+        + '202608241510,Sai Kung,33.3\r\n202608241510,Clear Water Bay,32.6\r\n',
       humidity: 'Date time,Automatic Weather Station,Relative Humidity(percent)\n'
-        + '202608241510,HK Observatory,73\n202608241510,Tseung Kwan O,55\n',
+        + '202608241510,HK Observatory,73\n202608241510,Clear Water Bay,55\n',
       wind: 'Date time,Automatic Weather Station,Direction,Speed,Gust\n'
         + '202608241510,Sai Kung,South,10,21\n'
         + '202608241510,Tseung Kwan O,Southwest,16,26\n'
@@ -1494,7 +1494,7 @@ async function run() {
         && Math.abs(weatherFetchState.weather?.windSpeedMs - 16 / 3.6) < 1e-9
         && !Object.hasOwn(weatherFetchState.weather || {}, 'rainMm')
         && Number.isFinite(weatherFetchState.weather?.dewPoint),
-      '三源响应按 Tseung Kwan O 同站合并，推导露点并把风速换算为 m/s');
+      '三源响应按温湿 Clear Water Bay、风 Tseung Kwan O 合并，推导露点并把风速换算为 m/s');
     // HKO 链路期望值（sensitivity=5 → K=1.0，T_COMFORT_C=25，0.9.41 无太阳项）：
     // T=32.6 / RH=55% → Td≈22.40°C / e≈27.08 hPa，w=16km·h⁻¹=4.44m·s⁻¹
     // → AT_in≈34.43 → t_raw≈18.85 → round=19 → 19/11（具体数值由 test/verify-fix.mjs 的
