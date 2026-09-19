@@ -1423,6 +1423,92 @@ async function runTests() {
       && !isBalanceEstimateUrgent('unknown'),
     '5i: 预计墙钟可用时间不超过24小时才触发余额提醒');
 
+  // ===== 5j: 0.9.47 两段式分叉路径补齐（review 后补钉，原 5i 未覆盖） =====
+  // ① clamp：firstOn 超过 CYCLE 被夹到 CYCLE（首段开机窗最长=整周期）。
+  //    bal=100、τ=15/15、fo=100 → clamp 后 30 → 30 + closedFormWall(70)
+  //    = 30 + (70 + 4×15) = 160，与显式 fo=30 恒等。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 100, onMinutes: 15, offMinutes: 15, firstOnMinutes: 100, now: estimateNow
+  })?.usableWallMinutes === 160,
+    '5j: firstOn 超 CYCLE 被 clamp，按满周期首段计算（160）');
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 100, onMinutes: 15, offMinutes: 15, firstOnMinutes: 100, now: estimateNow
+  })?.usableWallMinutes
+    === estimateBalanceExhaustion({
+      balanceMinutes: 100, onMinutes: 15, offMinutes: 15, firstOnMinutes: 30, now: estimateNow
+    })?.usableWallMinutes,
+    '5j: clamp 后与显式 firstOn=CYCLE 恒等（160 = 160）');
+  // 负数同理被夹到 0：本周期不扣费 → CYCLE + 余量闭式（135）。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 60, onMinutes: 15, offMinutes: 15, firstOnMinutes: -5, now: estimateNow
+  })?.usableWallMinutes === 135,
+    '5j: firstOn 负数被 clamp 到 0（CYCLE 30 + 闭式 105 = 135）');
+
+  // ② firstOn = 0：智能模式本轮实装零（天气判定不制冷），整周期全关机
+  //    不扣费；τ 递推拒收该样本（on≤0 出局），但首段如实反映。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 60, onMinutes: 15, offMinutes: 15, firstOnMinutes: 0, now: estimateNow
+  })?.usableWallMinutes === 135,
+    '5j: firstOn=0 本轮不扣费（CYCLE 30 + 余量 60 闭式 105 = 135）');
+  // 与单段 105 的 30min 差恰为本周期 off 窗（白嫖窗）。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 60, onMinutes: 15, offMinutes: 15, firstOnMinutes: 0, now: estimateNow
+  })?.usableWallMinutes
+    - estimateBalanceExhaustion({
+      balanceMinutes: 60, onMinutes: 15, offMinutes: 15, now: estimateNow
+    })?.usableWallMinutes === 30,
+    '5j: firstOn=0 与单段差恰为一个 CYCLE（30min 关机窗）');
+  // balance=0 且 firstOn=0：若 balance <= firstOn 被误改成 <，将掉进长分支
+  // 多算一整个 CYCLE。此钉是 ② 的守卫用例。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 0, onMinutes: 15, offMinutes: 15, firstOnMinutes: 0, now: estimateNow
+  })?.usableWallMinutes === 0,
+    '5j: balance=0 且 firstOn=0 时可用墙钟为 0（守卫 <= 不被改成 <）');
+
+  // ③ off=0 连转（τ=30/0，duty=1）+ firstOn≠τ：本轮实装仅 20 → 开 20
+  //    （60→40）+ 本周期余 10min 关机窗 + 满负荷连转 40 = 70。两个特殊
+  //    分支（completedRuns*off 归零、首段≠off 段）的组合边界。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 60, onMinutes: 30, offMinutes: 0, firstOnMinutes: 20, now: estimateNow
+  })?.usableWallMinutes === 70,
+    '5j: off=0 连转 + firstOn≠τ 组合（20 开 + 10 关机窗 + 40 连转 = 70）');
+  // 对照 firstOn=τ=30 时退化为单段（可用墙钟=余额 60）。
+  assertPass(estimateBalanceExhaustion({
+    balanceMinutes: 60, onMinutes: 30, offMinutes: 0, firstOnMinutes: 30, now: estimateNow
+  })?.usableWallMinutes === 60,
+    '5j: off=0 且 firstOn=τ 时退化为单段（duty=1 可用墙钟=余额）');
+
+  // ④ 恒等式 firstOn=τ 全域：确定性参数集（含整倍数/非整倍数/≤firstOn
+  //    边界/off=0），两段式必须恒等单段 ≤1e-9。5i 单点（100/20/10）保留，
+  //    此为参数域钉；20000 组随机扫见提交说明。
+  {
+    const identityOns = [15, 20, 27.5, 30];
+    const identityOffs = [0, 2.5, 10, 15];
+    const identityBals = [1, 15, 20, 20.5, 30, 60, 100, 137.5, 400];
+    let identityChecked = 0;
+    let identityBroken = 0;
+    for (const on of identityOns) {
+      for (const off of identityOffs) {
+        for (const bal of identityBals) {
+          const single = estimateBalanceExhaustion({
+            balanceMinutes: bal, onMinutes: on, offMinutes: off, now: estimateNow
+          });
+          const two = estimateBalanceExhaustion({
+            balanceMinutes: bal, onMinutes: on, offMinutes: off,
+            firstOnMinutes: on, now: estimateNow
+          });
+          identityChecked++;
+          if (Math.abs(single.usableWallMinutes - two.usableWallMinutes) > 1e-9) {
+            identityBroken++;
+            console.log(`    恒等式破绽: bal=${bal} on=${on} off=${off} 单段=${single.usableWallMinutes} 两段=${two.usableWallMinutes}`);
+          }
+        }
+      }
+    }
+    assertPass(identityBroken === 0 && identityChecked === 144,
+      `5j: firstOn=τ 全域恒等（${identityChecked} 组，|两段−单段|≤1e-9，破绽 ${identityBroken}）`);
+  }
+
   // ===== 用例 6: v0.5.6 sync-helpers 跨设备同步纯函数 =====
   console.log('\n\n=== 用例 6: sync-helpers 跨设备同步纯函数 (v0.5.6) ===\n');
 
