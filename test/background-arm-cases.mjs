@@ -12,8 +12,10 @@ export async function runBackgroundArmCases(assertPass) {
     return source.slice(first, last);
   };
   const armSource = section('async function armPowerOffTimerEnsuringOn(', '// ----- 闹钟触发时执行 -----');
-  // arm 内部经统一原子 scheduleHiddenTabCleanup 挂回收闹钟，切片须拼入其真源码。
-  const hiddenTabCleanupSource = section('function scheduleHiddenTabCleanup(tabId', 'function clearHiddenTabCleanupAlarm');
+  // arm 内部经统一原子 scheduleHiddenTabCleanup 挂回收闹钟，切片须拼入其真源码；
+  // 0.9.51 起 finally 还调用 closeHiddenHomeTabNow 立即回收，切片末端扩到
+  // createHiddenHomeTab 之前，把三个原子一起拼入。
+  const hiddenTabCleanupSource = section('function scheduleHiddenTabCleanup(tabId', 'async function createHiddenHomeTab(');
   const fixedTargetAt = Math.ceil((Date.now() + 600000) / 60000) * 60000;
   const makeHarness = ({ supplement = false, failOn = false, throwOn = false, missingId = false,
     recoversAfterFailure = false } = {}) => {
@@ -57,11 +59,29 @@ export async function runBackgroundArmCases(assertPass) {
         return supplement ? { success: false, acIsOn: true } : proof;
       },
       async ms => { fakeNow += ms; },
-      { alarms: { create: async (name, options) => { calls.push(['cleanup', name, options]); } } },
+      {
+        alarms: {
+          create: async (name, options) => { calls.push(['cleanup', name, options]); },
+          clear: async name => { calls.push(['clear', name]); }
+        },
+        // 0.9.51 终态即关：closeHiddenHomeTabNow 走 tabs.remove，须可记录。
+        tabs: { remove: async tabId => { calls.push(['remove', tabId]); } }
+      },
       (level, event) => { logs.push([level, event]); },
       { now: () => fakeNow }
     );
     return { arm, calls, toggle, proof, logs };
+  };
+
+  // 0.9.51 终态即关：finally 先保 1 分钟兜底登记（cleanup create），再立即
+  // tabs.remove + alarms.clear——隐藏页不再多挂一分钟。
+  const terminalClosed = (calls, tabId = 42) => {
+    const cleanup = calls.findLastIndex(c => c[0] === 'cleanup');
+    const remove = calls.findLastIndex(c => c[0] === 'remove' && c[1] === tabId);
+    const clear = calls.findLastIndex(c => c[0] === 'clear' && c[1] === `ac-close-tab-${tabId}`);
+    return cleanup >= 0 && remove > cleanup && clear > remove
+      && calls[cleanup][1] === `ac-close-tab-${tabId}`
+      && calls[cleanup][2].delayInMinutes === 1;
   };
 
   for (const useHook of [false, true]) {
@@ -69,10 +89,8 @@ export async function runBackgroundArmCases(assertPass) {
     const result = await h.arm(10, useHook ? {
       ensureOn: (notAfterAt, controlTabId) => h.toggle('on', { notAfterAt, controlTabId })
     } : {});
-    assertPass(result.success && h.calls.at(-1)[0] === 'cleanup'
-      && h.calls.at(-1)[1] === 'ac-close-tab-42'
-      && h.calls.at(-1)[2].delayInMinutes === 1,
-    `background arm: ${useHook ? 'PWM hook' : 'Smart'} uses owned tab until verification completes`);
+    assertPass(result.success && terminalClosed(h.calls),
+    `background arm: ${useHook ? 'PWM hook' : 'Smart'} uses owned tab until verification completes, then closes it now`);
   }
   const supplemented = makeHarness({ supplement: true });
   const supplementedResult = await supplemented.arm(10);
@@ -85,7 +103,7 @@ export async function runBackgroundArmCases(assertPass) {
   const failedResult = await failed.arm(10);
   assertPass(!failedResult.success && failedResult.failureStage === 'ensure-on'
     && failed.calls.filter(c => c[0] === 'on').length === 1
-    && !failed.calls.some(c => c[0] === 'verify') && failed.calls.at(-1)[0] === 'cleanup',
+    && !failed.calls.some(c => c[0] === 'verify') && terminalClosed(failed.calls),
   'background arm: unconfirmed ON does not verify, retry a click, or leak its tab');
 
   // 9C-5（0.9.37）：确认链报败（BFCache/慢服务器）但点击已落页——判死前的状态优先
@@ -97,12 +115,13 @@ export async function runBackgroundArmCases(assertPass) {
     && stateFirst.calls.filter(c => c[0] === 'on').length === 1
     && stateFirst.calls.some(c => c[0] === 'verify')
     && stateFirst.logs.some(l => l[0] === 'warn' && l[1] === 'toggle-state-first')
-    && stateFirst.calls.at(-1)[0] === 'cleanup',
+    && terminalClosed(stateFirst.calls),
   'background arm: ack lost but click landed (BFCache) → state-first poll confirms ON and completes the round with a single click');
 
   const thrown = makeHarness({ throwOn: true });
   await assert.rejects(() => thrown.arm(10), /transport failed/);
-  assertPass(thrown.calls.at(-1)[0] === 'cleanup', 'background arm: exception still releases owned tab');
+  assertPass(terminalClosed(thrown.calls),
+    'background arm: exception still releases owned tab (closed now, not a minute later)');
   const missing = makeHarness({ missingId: true });
   const missingResult = await missing.arm(10);
   assertPass(!missingResult.success && missing.calls.length === 1,

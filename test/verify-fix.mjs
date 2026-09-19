@@ -8199,6 +8199,7 @@ return { reapplySmartSensitivityNow };`
       tabUpdates: [],
       windowUpdates: [],
       alarms: [],
+      removes: [],
       cleanupBeforeReady: false
     };
     const schedule17 = {
@@ -8234,6 +8235,11 @@ return { reapplySmartSensitivityNow };`
         async update(tabId, options) {
           calls17.tabUpdates.push({ tabId, ...options });
           return { ...tabs17.get(tabId), ...options };
+        },
+        // 0.9.51 终态即关：记录 remove 及其时点（此前已登记几个回收闹钟）。
+        async remove(tabId) {
+          calls17.removes.push({ tabId, alarmsSoFar: calls17.alarms.length });
+          tabs17.delete(tabId);
         }
       },
       windows: {
@@ -8501,8 +8507,21 @@ return { reapplySmartSensitivityNow };`
   assertPass(deferredResult17.success && deferredResult17.controlTabId === 2
       && deferred17.calls.verifications === 0
       && deferred17.calls.alarms.length === 1
-      && deferred17.calls.alarms[0].delayInMinutes === 10,
-    '17J: 预布防移交同一后台页并保留长兜底，整段开机验证结束前不得一分钟回收');
+      && deferred17.calls.alarms[0].delayInMinutes === 10
+      && deferred17.calls.removes.length === 0,
+    '17J: 预布防移交同一后台页并保留长兜底，整段开机验证结束前不得一分钟回收、不得立即关闭');
+  // 0.9.51：终态即关。旧 finally 只把兜底闹钟改 1 分钟，隐藏页还要再挂一分钟才消失
+  // （SW 中途被逐出吃到 10 分钟兜底）——现场观感「开了额外的空调页面但不主动关掉」。
+  // 现值：finally 先保 1 分钟登记（17I 幂等保险），再 closeHiddenHomeTabNow 立即 remove。
+  assertPass(backgroundSource.includes('async function closeHiddenHomeTabNow(')
+      && backgroundSource.includes('await closeHiddenHomeTabNow(controlTabId)')
+      && backgroundSource.includes('await closeHiddenHomeTabNow(tabId)')
+      && backgroundSource.includes('scheduleHiddenTabCleanup(controlTabId, 1)'),
+    '17M: 隐藏 home 页终态即关（0.9.51：写入页/布防控制页 finally 立即 remove，1 分钟闹钟仅作 SW 逐出兜底）');
+  assertPass(fallbackRecovery17.calls.removes.length === 1
+      && fallbackRecovery17.calls.removes[0].tabId === 2
+      && fallbackRecovery17.calls.removes[0].alarmsSoFar >= 2,
+    '17M-1: 行为钉——setPageTimer 终态在 1 分钟兜底登记之后立即 remove 写入页，不再等闹钟到点');
 
   // ===== 用例 18: packaged-only 本地控制生命周期审计 =====
   console.log('\n\n=== 用例 18: packaged-only 本地控制生命周期审计 ===\n');

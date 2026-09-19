@@ -4754,7 +4754,10 @@ async function setPageTimer(
   } finally {
     for (const tabId of autoCreatedTabIds) {
       if (tabId === retainedControlTabId) continue;
+      // 0.9.51：先保 1 分钟闹钟登记（17I 幂等保险层：SW 在 remove 前被逐出仍有兜
+      // 底），再立即关闭——写入/读回页不再多挂一分钟。
       scheduleHiddenTabCleanup(tabId, 1);
+      await closeHiddenHomeTabNow(tabId);
     }
   }
 }
@@ -5024,7 +5027,10 @@ async function armPowerOffTimerEnsuringOn(
   };
   } finally {
     if (Number.isInteger(controlTabId)) {
-      await scheduleHiddenTabCleanup(controlTabId, 1);
+      // 0.9.51：开机验证已走到终态，控制页立即关闭；1 分钟闹钟登记保留作 SW 逐出
+      // 兜底（17J 只管 setPageTimer 移交点不得提前回收，此处 Verified 之后）。
+      scheduleHiddenTabCleanup(controlTabId, 1);
+      await closeHiddenHomeTabNow(controlTabId);
     }
   }
 }
@@ -5711,6 +5717,16 @@ function scheduleHiddenTabCleanup(tabId, delayInMinutes = 1) {
 
 function clearHiddenTabCleanupAlarm(tabId) {
   return chrome.alarms.clear(`ac-close-tab-${tabId}`).catch(() => {});
+}
+
+// 0.9.51：流程终态即关。旧模式在 finally 里只把兜底闹钟改到 1 分钟，隐藏页还要
+// 再挂整整一分钟才消失（SW 中途被逐出时更是吃到 10 分钟兜底）——现场观感就是
+// 「开了额外的空调页面但不主动关掉」。调用方在 finally 里先 scheduleHiddenTabCleanup
+// 保登记（17I 钉的幂等保险层），再走本函数立即 remove + clear。
+async function closeHiddenHomeTabNow(tabId) {
+  if (!Number.isInteger(tabId)) return;
+  try { await chrome.tabs.remove(tabId); } catch (_) { /* tab may already be closed */ }
+  await clearHiddenTabCleanupAlarm(tabId);
 }
 
 async function createHiddenHomeTab({ cleanupDelayMinutes = 1 } = {}) {

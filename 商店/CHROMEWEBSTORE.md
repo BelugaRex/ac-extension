@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.50 |
+| 版本 | 0.9.51 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.50 更新说明
+## 0.9.51 更新说明
+
+### 中文
+
+隐藏后台页「用完即关」：定时器写入页与开机布防控制页在流程终态立即关闭，不再多挂一分钟等待回收闹钟到点——修复「开了额外的空调页面但不主动关掉」的现场观感。1 分钟回收闹钟登记仍保留，作为后台服务中途被系统挂起时的兕底保险；预布防移交期间不提前回收的既有契约不变。
+
+### English
+
+Hidden background pages now close immediately when their workflow reaches its end state: the timer write page and the arming control page no longer linger for an extra minute waiting for the cleanup alarm — fixing the reported "extra AC tab that never closes" behavior. The one-minute cleanup alarm registration is kept as a fallback in case the background service is suspended mid-flow; the existing contract that deferred handover pages are not closed early is unchanged.
+
+## Previous release notes
 
 ### 中文
 
@@ -466,12 +476,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.50.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.51.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.50.zip`。
+2. 上传 `releases/ac-ust-v0.9.51.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
