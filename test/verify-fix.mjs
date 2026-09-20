@@ -978,6 +978,45 @@ async function runTests() {
       && /all-day operation/i.test(en.diagnoseActiveHoursOff?.message || ''),
     '5d-3: 限时运行中英文标题与说明明确关闭限制即可全天运行');
 
+  // 5d-4~7: 病历必须覆盖所有功能的「设置情况」（作者现场反馈：病历没覆盖限时运行的
+  // 设置情况）。此前病历只报当前生效的那一项——智能模式下 PWM 的 19/11、智能灵敏度
+  // 在检查段都不可见，限时运行只报开/关与时段值：非法窗口（start ≥ end → 后台安全
+  // 暂停锁死）会被误读成「时段外正常暂停」，时段内外也没有显式行。
+  const featureSettingLocaleKeys = [
+    'diagnosePwmConfig',
+    'diagnoseSmartSensitivity',
+    'diagnoseActiveHoursWindowInvalid',
+    'diagnoseActiveHoursInsideNow',
+    'diagnoseAutomationPausedInvalidWindow'
+  ];
+  assertPass(featureSettingLocaleKeys.every(key => zhCN[key]?.message && en[key]?.message),
+    '5d-4: 病历逐功能设置文案中英文齐备');
+  assertPass(popupProjectionSource.includes("t('diagnosePwmConfig', Number(s.onMinutes)")
+      && popupProjectionSource.includes("t('diagnoseSmartSensitivity', Number(s.smartMode?.sensitivity))")
+      && popupProjectionSource.includes("t('diagnoseActiveHoursInsideNow', startText, endText)")
+      && popupProjectionSource.includes("'diagnoseActiveHoursWindowInvalid'")
+      && popupProjectionSource.includes("? t('diagnoseAutomationPausedInvalidWindow')")
+      && popupProjectionSource.includes(": t('diagnoseAutomationPaused');"),
+    '5d-5: 病历打印循环定时与智能灵敏度配置值，限时运行段报时段合法性与时段内外');
+  const activeHoursWindowParserSource = extractSourceSection(
+    popupProjectionSource,
+    'function parseActiveHoursWindow(activeHours) {',
+    '\nfunction isAutomationPausedByActiveHours(',
+    'parseActiveHoursWindow'
+  );
+  const parseActiveHoursWindow = new Function(`${activeHoursWindowParserSource}; return parseActiveHoursWindow;`)();
+  assertPass(parseActiveHoursWindow({ start: '00:00', end: '23:59' }) !== null
+      && parseActiveHoursWindow({ start: '08:00', end: '23:00' }) !== null
+      && parseActiveHoursWindow({ start: '23:00', end: '08:00' }) === null
+      && parseActiveHoursWindow({ start: '08:00', end: '08:00' }) === null
+      && parseActiveHoursWindow({ start: '24:00', end: '23:59' }) === null
+      && parseActiveHoursWindow({ start: '8:00', end: '23:00' }) === null
+      && parseActiveHoursWindow({}) === null,
+    '5d-6: 限时运行时段合法性口径（同日白名单 start < end，半开 [start,end)）与后台一致');
+  assertPass(popupProjectionSource.includes('const window = parseActiveHoursWindow(schedule.activeHours);')
+      && popupProjectionSource.includes('const activeHoursWindowInvalid = s.activeHours?.enabled === true'),
+    '5d-7: 暂停态判定与病历共用同一时段解析器，提示口径不与后台 gating 分叉');
+
   // 5e: popup.html 中 data-i18n 属性与 messages.json key 完全对齐
   const popupHtml = fs.readFileSync(path.join(ROOT, 'popup.html'), 'utf8');
   const distPopupHtml = fs.readFileSync(path.join(ROOT, 'dist', 'popup.html'), 'utf8');

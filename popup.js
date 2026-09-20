@@ -409,16 +409,26 @@ function getPopupModeNextAction(schedule) {
   return 'on';
 }
 
-function isAutomationPausedByActiveHours(schedule, now = new Date()) {
-  if (!schedule?.enabled || schedule.activeHours?.enabled !== true) return false;
-  const start = String(schedule.activeHours.start || '').match(/^(\d{2}):(\d{2})$/);
-  const end = String(schedule.activeHours.end || '').match(/^(\d{2}):(\d{2})$/);
-  if (!start || !end) return true;
+// 同日白名单解析（与 background.js parseHHMM / isWithinActiveHours 同口径：格式 HH:mm
+// 且 start < end）。返回 null = 非法配置——后台按安全暂停处理，**不是**「全天运行」。
+// 病历要报限时运行的「设置情况」，判定口径必须与后台 gating 一致，否则会把锁死
+// 状态误报成正常。
+function parseActiveHoursWindow(activeHours) {
+  const start = String(activeHours?.start || '').match(/^(\d{2}):(\d{2})$/);
+  const end = String(activeHours?.end || '').match(/^(\d{2}):(\d{2})$/);
+  if (!start || !end) return null;
   const startMinutes = Number(start[1]) * 60 + Number(start[2]);
   const endMinutes = Number(end[1]) * 60 + Number(end[2]);
-  if (startMinutes >= endMinutes || endMinutes > 24 * 60 - 1) return true;
+  if (startMinutes >= endMinutes || endMinutes > 24 * 60 - 1) return null;
+  return { startMinutes, endMinutes };
+}
+
+function isAutomationPausedByActiveHours(schedule, now = new Date()) {
+  if (!schedule?.enabled || schedule.activeHours?.enabled !== true) return false;
+  const window = parseActiveHoursWindow(schedule.activeHours);
+  if (!window) return true;
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
-  return currentMinutes < startMinutes || currentMinutes >= endMinutes;
+  return currentMinutes < window.startMinutes || currentMinutes >= window.endMinutes;
 }
 
 let refreshStatusInFlight = false;
@@ -1434,6 +1444,10 @@ btnDiagnose.addEventListener('click', async () => {
     const modeState = getPopupModeState(s);
     const automationPausedByActiveHours = s._automationPausedByActiveHours === true
       || isAutomationPausedByActiveHours(s);
+    // 限时运行时段的「设置情况」：合法性（start ≥ end / 格式非法 → 后台安全暂停锁死）。
+    // 必须与「时段外暂停」区分开——两者都会让运行闹钟缺席，但根因与处置完全不同。
+    const activeHoursWindowInvalid = s.activeHours?.enabled === true
+      && parseActiveHoursWindow(s.activeHours) === null;
     const effectiveNextTriggerAt = getPopupModeNextBoundaryAt(s);
     const storedModeNextTriggerAt = smartMode
       ? Number(storedSchedule.smartNextTriggerAt) || 0
@@ -1460,6 +1474,10 @@ btnDiagnose.addEventListener('click', async () => {
     add(s.enabled === true, t('diagnoseEnabledPrefix') + s.enabled + ' (' + (s.enabled ? t('diagnoseOn') : t('diagnoseOff')) + ')');
     add(!!s.mode, t('diagnoseMode') + (smartMode ? 'smart' : (s.mode || '?')));
     add(s.clockMode !== undefined, t('diagnoseClockMode') + (s.clockMode ? t('diagnoseClock') : t('diagnoseInterval')));
+    // 1.1 逐功能「设置情况」：循环定时分钟数。病历原先只报「当前生效的那一项」，智能
+    // 模式下 PWM 的 19/11 这类配置在任何一行都看不到（作者现场反馈「没有覆盖所有功能」）。
+    add(Number(s.onMinutes) > 0 && Number(s.offMinutes) > 0,
+      t('diagnosePwmConfig', Number(s.onMinutes) || 0, Number(s.offMinutes) || 0));
     if (s.clockMode === false && s.enabled
       && !automationPausedByActiveHours && !effectiveNextTriggerAt) {
       add(false, t('diagnoseMissingTrigger'));
@@ -1481,7 +1499,11 @@ btnDiagnose.addEventListener('click', async () => {
       ? selectedEnsuredAlarm
       : alarms.find(a => a.name === automationAlarmName);
     if (automationPausedByActiveHours) {
-      add(true, t('diagnoseAutomationPaused'));
+      // 暂停根因分两种：时段外（正常，透明绿）与时段非法（配置锁死，需用户改设置）。
+      const pausedMessage = activeHoursWindowInvalid
+        ? t('diagnoseAutomationPausedInvalidWindow')
+        : t('diagnoseAutomationPaused');
+      add(!activeHoursWindowInvalid, pausedMessage);
     } else {
       if (!automationAlarm && isDiagnosticEvaluationInFlight(effectiveNextTriggerAt)) {
         // 闹钟刚引爆、评估（写 + 新鲜页验证）尚在途：live 缺失是预期瞬态。
@@ -1512,6 +1534,10 @@ btnDiagnose.addEventListener('click', async () => {
       add(true, t('diagnoseSmartModeOff'));
     } else {
       add(true, t('diagnoseSmartModeOn'));
+      // 智能模式的「设置情况」：灵敏度档位（0 最弱 ~ 10 最强）。原先只有弹窗快照的
+      // 当前模式面板会印它，检查段不报，粘贴出去的病历看不出灵敏度设了多少。
+      add(Number.isFinite(Number(s.smartMode?.sensitivity)),
+        t('diagnoseSmartSensitivity', Number(s.smartMode?.sensitivity)));
       const smartWeatherAlarm = ensured?.alarms?.smartWeather || alarms.find(a => a.name === 'ac-smart-weather');
       add(!!smartWeatherAlarm, t('diagnoseSmartWeatherAlarm') + (smartWeatherAlarm
         ? t('diagnoseBadgeRebuilt') + new Date(smartWeatherAlarm.scheduledTime).toLocaleTimeString() + ')'
@@ -1535,8 +1561,16 @@ btnDiagnose.addEventListener('click', async () => {
 
     // 2.1 全局运行时段(同日 white-list)与 ac-active-boundary 闹钟(指北固定 5 闹钟之一)。
     // activeHours.enabled=false 表示全天运行,无边界闹钟是预期,显示透明绿。
+    // 0.9.53 补「设置情况」三件套：时段值 / 合法性（start ≥ end 非法 → 后台安全暂停
+    // 锁死，不是全天）/ 当前是否落在时段内（后台同口径半开区间 [start, end)）。
     if (s.activeHours?.enabled === true) {
-      add(true, t('diagnoseActiveHoursOn', s.activeHours.start || '?', s.activeHours.end || '?'));
+      const startText = s.activeHours.start || '?';
+      const endText = s.activeHours.end || '?';
+      add(!activeHoursWindowInvalid, t('diagnoseActiveHoursOn', startText, endText)
+        + (activeHoursWindowInvalid ? t('diagnoseActiveHoursWindowInvalid') : ''));
+      if (!activeHoursWindowInvalid && !automationPausedByActiveHours) {
+        add(true, t('diagnoseActiveHoursInsideNow', startText, endText));
+      }
       const boundaryAlarm = alarms.find(a => a.name === 'ac-active-boundary') || await chrome.alarms.get('ac-active-boundary');
       add(!!boundaryAlarm, t('diagnoseActiveBoundary') + (boundaryAlarm ? t('diagnoseBadgeRebuilt') + new Date(boundaryAlarm.scheduledTime).toLocaleTimeString() + ')' : ' ' + t('diagnoseActiveBoundaryMissing')));
     } else {

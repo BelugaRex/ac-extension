@@ -149,6 +149,12 @@ export function runLongrunMcpCases(assertPass) {
     const activeHours = injectionSnippet('active-hours-on');
     assertPass(activeHours.code.includes("start: '08:00', end: '23:00'"),
       'J3: 限时运行注入 08:00–23:00');
+    const activeHoursOff = injectionSnippet('active-hours-off');
+    assertPass(activeHoursOff.kind === 'evaluate'
+        && activeHoursOff.code.includes('ac_schedule_sync')
+        && activeHoursOff.code.includes('enabled: false')
+        && activeHoursOff.code.includes("s.activeHours?.start"),
+      'J6: 全天运行注入（关闭限时运行）经同一 sync 通道并保留既有窗口');
     const stale = injectionSnippet('stale-storage-write');
     assertPass(stale.code.includes('smartEquivalentOn') && stale.code.includes('updatedAtMs: 1'),
       'J4: 陈旧学习态注入（newer-wins 应拒绝）');

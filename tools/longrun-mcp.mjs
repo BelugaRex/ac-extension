@@ -191,6 +191,12 @@ function injectionSnippet(id) {
     smartExpr: `!!s.smartMode?.enabled`,
     activeHoursExpr: `{ enabled: true, start: '08:00', end: '23:00' }`
   });
+  // 全天运行：关闭限时运行（保留既有 start/end，恢复时限运行可一键回到同一窗口）。
+  // 用户侧语义 = popup「限时运行」拨杆关闭；SW 合并后回到时段内 → 立即起一轮。
+  const activeHoursOff = syncPayload({
+    smartExpr: `!!s.smartMode?.enabled`,
+    activeHoursExpr: `{ enabled: false, start: s.activeHours?.start || '08:00', end: s.activeHours?.end || '23:00' }`
+  });
   const staleWrite = syncPayload({
     smartExpr: 'true',
     activeHoursExpr: `s.activeHours ? { ...s.activeHours } : { enabled: false, start: '08:00', end: '23:00' }`,
@@ -203,6 +209,8 @@ function injectionSnippet(id) {
       return { kind: 'evaluate', code: switchDriver('pwm'), note: '经 sync 通道切循环模式；SW 合并后重建闹钟基础设施（ac-pwm 接手）' };
     case 'active-hours-on':
       return { kind: 'evaluate', code: activeHoursOn, note: '经 sync 通道启用限时运行（08:00–23:00）；activeHoursChanged → 补布 ac-active-boundary' };
+    case 'active-hours-off':
+      return { kind: 'evaluate', code: activeHoursOff, note: '经 sync 通道关闭限时运行（全天运行）；回到时段内 → 立即起一轮恢复自动控制' };
     case 'stale-storage-write':
       return { kind: 'evaluate', code: staleWrite, note: '经 sync 通道写陈旧 smartEquivalentOn：newer-wins 应拒绝（value 不得变 1、samples 不得归 0）' };
     case 'sw-reload':
@@ -427,7 +435,7 @@ function runInit(options) {
   console.log('');
   console.log('启动核对清单（按序执行）：');
   console.log(`  1. dist/ 已过校验（版本 = 源码 = ${expectedVersion}）。确认外侧 Chrome 加载的就是 dist/：`);
-  console.log('     edge://extensions 看路径为仓库 dist/ 目录、版本号与上面一致；不一致则 Chrome MCP reload_extension 重载');  console.log('  1.5 限时运行须按场景计划启用（activeHours 08:00–23:00）：');
+  console.log('     chrome://extensions 看路径为仓库 dist/ 目录、版本号与上面一致；不一致则 Chrome MCP reload_extension 重载');  console.log('  1.5 限时运行按场景计划启用（activeHours 08:00–23:00）：');
   console.log('     popup 手动开启，或按 day1-smart 阶段的 active-hours-on 注入片段经 sync 通道启用');  console.log('  2. 起无人值守骨架（同一本账本，夜间/会话外持续采样）：');
   console.log('     node tools/stability-watch.mjs watch --interval 300 &');
   console.log('  3. 每次阶段边界：node tools/longrun-mcp.mjs phase 取执行单');
