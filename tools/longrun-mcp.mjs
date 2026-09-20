@@ -26,7 +26,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { SW_PROBE, DEFAULT_STORE, readRecords, recordSample } from './stability-watch.mjs';
 import {
@@ -80,6 +80,32 @@ function manifestVersion() {
   } catch (_) {
     return '';
   }
+}
+
+// 用户硬性要求：稳定性测试的对象是 dist/ 构建（外侧 Chrome 加载的就是它）。
+// init 必须证明 dist 与源码同版本，否则拒绝锚定——两天后才在 report 里撞上
+// version-drift 就太迟了。返回 { ok, reason } 由调用方决定退路。
+function verifyDistBuild(rootVersion) {
+  const distManifest = path.join(ROOT, 'dist', 'manifest.json');
+  if (!fs.existsSync(distManifest)) {
+    return { ok: false, reason: 'dist/manifest.json 不存在——先 bash ./build.sh 冻结构建' };
+  }
+  let distVersion = '';
+  try {
+    distVersion = JSON.parse(fs.readFileSync(distManifest, 'utf8')).version || '';
+  } catch (_) {
+    return { ok: false, reason: 'dist/manifest.json 无法解析——重建：bash ./build.sh' };
+  }
+  if (!distVersion) {
+    return { ok: false, reason: 'dist/manifest.json 缺 version 字段——重建：bash ./build.sh' };
+  }
+  if (rootVersion && distVersion !== rootVersion) {
+    return {
+      ok: false,
+      reason: `dist 版本 ${distVersion} ≠ 源码 ${rootVersion}——dist 落后于源码，重建：bash ./build.sh`
+    };
+  }
+  return { ok: true, distVersion };
 }
 
 // ---- 场景加载与阶段时间窗 ----
@@ -208,10 +234,18 @@ async function runRecord(options) {
 
 // ---- init ----
 function runInit(options) {
+  const rootVersion = manifestVersion();
+  const dist = verifyDistBuild(rootVersion);
+  if (!dist.ok) {
+    console.error(`✖ dist 构建校验未通过：${dist.reason}`);
+    console.error('  稳定性测试对象必须是 dist/（外侧 Chrome 加载的就是它），拒绝锚定。');
+    process.exitCode = 1;
+    return;
+  }
+  const expectedVersion = dist.distVersion;   // 钉 dist 版本：活体探针比对的就是它
   const templatePath = options.template ? path.resolve(String(options.template)) : DEFAULT_TEMPLATE;
   const template = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
   const anchorAt = options.at ? Number(options.at) : Date.now();
-  const expectedVersion = manifestVersion();
   const scenario = {
     ...template,
     template: false,
@@ -226,11 +260,12 @@ function runInit(options) {
 
   console.log(`场景已锚定：${outPath}`);
   console.log(`  锚点 ${formatTime(anchorAt)}，计划时长 ${scenario.durationHours}h → 结束 ${formatTime(anchorAt + durationMs)}`);
+  console.log(`  ✅ dist 构建校验通过：dist 版本 ${dist.distVersion} = 源码 ${rootVersion}，测试对象 = dist/`);
   console.log(`  期望版本 ${expectedVersion}（活体探针版本不符 = 采错构建，报告直接 fail）`);
   console.log('');
   console.log('启动核对清单（按序执行）：');
-  console.log(`  1. 确认外侧 Chrome 加载的是待验证构建：edge://extensions 看 dist/ 路径与版本 ${expectedVersion}`);
-  console.log('     —— 若 dist 是旧构建，先 bash ./build.sh 冻结，再用 Chrome MCP reload_extension 重载');  console.log('  1.5 限时运行须按场景计划启用（activeHours 08:00–23:00）：');
+  console.log(`  1. dist/ 已过校验（版本 = 源码 = ${expectedVersion}）。确认外侧 Chrome 加载的就是 dist/：`);
+  console.log('     edge://extensions 看路径为仓库 dist/ 目录、版本号与上面一致；不一致则 Chrome MCP reload_extension 重载');  console.log('  1.5 限时运行须按场景计划启用（activeHours 08:00–23:00）：');
   console.log('     popup 手动开启，或按 day1-smart 阶段的 active-hours-on 注入片段经 sync 通道启用');  console.log('  2. 起无人值守骨架（同一本账本，夜间/会话外持续采样）：');
   console.log('     node tools/stability-watch.mjs watch --interval 300 &');
   console.log('  3. 每次阶段边界：node tools/longrun-mcp.mjs phase 取执行单');
@@ -479,6 +514,15 @@ async function runReport(options) {
   }
 }
 
+// ---- 测试导出（夹具面：纯逻辑，无 IO）----
+export {
+  phaseWindow,
+  phaseAt,
+  crossCheck,
+  injectionSnippet,
+  verifyDistBuild
+};
+
 // ---- 入口 ----
 async function main() {
   const argv = process.argv.slice(2);
@@ -525,7 +569,10 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  console.error(`longrun-mcp 失败：${error?.message || String(error)}`);
-  process.exitCode = 1;
-});
+// 仅作为 CLI 入口直接执行时才跑 main（被夹具 import 时静默，只复用导出的纯逻辑）
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch(error => {
+    console.error(`longrun-mcp 失败：${error?.message || String(error)}`);
+    process.exitCode = 1;
+  });
+}

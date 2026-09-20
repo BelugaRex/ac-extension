@@ -19,6 +19,7 @@ import { runScheduleMutationCases } from './schedule-mutation-cases.mjs';
 import { runSmartModeCases } from './smart-mode-cases.mjs';
 import { runBackgroundArmCases } from './background-arm-cases.mjs';
 import { runStabilityRulesCases } from './stability-rules-cases.mjs';
+import { runLongrunMcpCases } from './longrun-mcp-cases.mjs';
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -279,6 +280,9 @@ async function runTests() {
   await runBackgroundArmCases(assertPass);
   console.log('\n\n=== 长期稳定性巡检规则引擎（tools/stability-watch）===\n');
   runStabilityRulesCases(assertPass);
+
+  console.log('\n\n=== 两天级 soak 编排（tools/longrun-mcp）===\n');
+  runLongrunMcpCases(assertPass);
 
   console.log('\n\n=== 智能控制纯决策接口 (v0.8.0) ===\n');
   // K 映射（档位 0→0.50，档位 10→1.50）

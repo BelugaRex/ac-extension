@@ -172,7 +172,7 @@ python3 tools/clean-releases.py --keep 5      # 想多留几版
 
 ### `tools/longrun-mcp.mjs`（两天级全功能 soak，Chrome MCP 执行面）
 
-**用途**：持续 ≥48h 的场景化稳定性测试，覆盖循环模式 / 智能模式 / 限时运行三大功能的**配合**（相位翻转、23:00 边界暂停、08:00 边界重开、跨模式切换、SW 重启恢复、页读采纳）+ 平台结构（看门狗、徽标、天气轮询）。被测对象 = 外侧浏览器里 Load Unpacked 的 **dist 构建**（用户真机插件）；`init` 时把 manifest 版本钉为 `expectedVersion`，活体探针版本不符直接判 fail。
+**用途**：持续 ≥48h 的场景化稳定性测试，覆盖循环模式 / 智能模式 / 限时运行三大功能的**配合**（相位翻转、23:00 边界暂停、08:00 边界重开、跨模式切换、SW 重启恢复、页读采纳）+ 平台结构（看门狗、徽标、天气轮询）。被测对象 = 外侧浏览器里 Load Unpacked 的 **dist 构建**（用户真机插件）；`init` 有 **dist 硬门禁**：dist 缺失或版本 ≠ 源码时拒绝锚定（exit 1），通过后把 dist 版本钉为 `expectedVersion`，活体探针版本不符直接判 fail。纯逻辑夹具 `test/longrun-mcp-cases.mjs`（19 条：阶段时钟窗 / 跨阶段核对 / 注入契约）随 `verify-fix.mjs` 主回归执行。
 
 ```bash
 node tools/longrun-mcp.mjs init                   # 模板 test/longrun-scenario.json → 锚定 .test-tmp/longrun/scenario.json

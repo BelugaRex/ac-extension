@@ -8,7 +8,8 @@
 - 回归钉：verify-fix 新增 8P/8Q（含 17/13 非整周期对偶 8P-cross/8Q-cross）、8R 几何护栏、8S 新鲜度闸门切片断言、9W 只读选择收敛（主回归 867→879，含 stability 夹具）；架构 327、文档 71、picker 10/10。
 - 工具入库（无产品行为变化）：`tools/stability-watch.mjs` + `tools/stability-rules.mjs` + `tools/cdp-min.mjs` + `test/stability-rules-cases.mjs`——长期稳定性巡检（循环/智能/限时三核心功能 + 平台结构），CDP 直采或离线快照，JSONL 账本，`--release-gate` 三档发布判据。详见 `test/README.md`。
 - 两天级全功能 soak 入库（无产品行为变化）：`tools/longrun-mcp.mjs` + `test/longrun-scenario.json`——持续 ≥48h 的场景化测试，覆盖循环模式 / 智能模式 / 限时运行三大功能的配合与平台结构。执行面 = **Chrome MCP**（外侧浏览器里 Load Unpacked 的 dist 构建就是被测对象）：MCP `evaluate_script` 在扩展 SW 上采快照（与 watch 同一本账本、同一记录语义），注入经 `chrome.storage.sync` 通道（切驱动 / 启停限时运行 / 写陈旧学习态验 newer-wins）。`phase` 出当前阶段执行单，`report` 出阶段覆盖 + 驱动覆盖 + 跨阶段违例 + soak 判据。注意：本机（浏览器在 Windows 侧）**没有裸 CDP 端口**，watch 无人值守档仅 CDP 可用时启用；MCP 检查点为日常采样面。首发检查点已上账：0.9.52 live、`ac-active-boundary` 指向 23:00、`ac-smart` 相位翻转正常。
-- 冻结记录：09:18 `bash ./build.sh` 重建 dist/（0.9.52）并打包 `releases/ac-ust-v0.9.52.zip`；releases/ 经 `tools/clean-releases.py --keep 3` 收敛为 50/51/52 三版；Edge 侧扩展已 reload 到 0.9.52 并经 MCP 探针验证版本一致。版本 bump 0.9.52（PATCH）。全量门禁 5/5（源码档，重跑回填）。提交待回填。
+- soak 工具收尾（无产品行为变化）：`init` 加 **dist 硬门禁**（dist 缺失或版本 ≠ 源码 → exit 1 拒绝锚定；通过后 `expectedVersion` 钉 dist 版本）——测试对象必须与真机跑的 dist 同字节，两天后才撞版本漂移就太迟；纯逻辑导出 + 入口守卫，夹具 `test/longrun-mcp-cases.mjs` 19 条（跨午夜时钟窗 / driver-mismatch / window-alarm-leak / version-drift / sync 通道注入契约）入 `verify-fix` 主回归（869/869）；全量门禁 5/5。
+- 冻结记录：09:18 `bash ./build.sh` 重建 dist/（0.9.52）并打包 `releases/ac-ust-v0.9.52.zip`；releases/ 经 `tools/clean-releases.py --keep 3` 收敛为 50/51/52 三版；Edge 侧扩展已 reload 到 0.9.52 并经 MCP 探针验证版本一致。版本 bump 0.9.52（PATCH）。已提交至 `beta-rex`（0.9.52 主提交 + 智能体环境 chore 提交；最终 SHA 见 `git log`）。
 
 ## 0.9.51
 
