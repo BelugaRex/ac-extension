@@ -397,6 +397,28 @@ export function runStabilityRulesCases(assertPass) {
       && !outsidePaused.findings.some(item => item.severity === 'error'),
       'H3: 时段外暂停态 → info，不得误报 error');
 
+    const outsideTeardown = evaluate(normalizeSnapshot({
+      at: now, wallClockMinutes: minutesOf(23),
+      schedule: baseSchedule({
+        activeHours: { enabled: true, start: '08:00', end: '23:00' },
+        pwmState: 'off',
+        nextTriggerAt: 0,
+        pageTimerTargetAt: 0,
+        smartNextTriggerAt: 0,
+        smartClockPlannedAt: 0
+      }),
+      alarms: [
+        { name: 'ac-active-boundary', scheduledTime: at(8, 0), periodInMinutes: null },
+        { name: 'ac-smart-weather', scheduledTime: at(23, 25), periodInMinutes: null }
+      ]
+    }, { now }));
+    assertPass(
+      !hasCode(outsideTeardown, 'watchdog-missing')
+      && !hasCode(outsideTeardown, 'badge-tick-missing')
+      && hasCode(outsideTeardown, 'outside-window-paused', 'info'),
+      'H3b: 时段外关断拆除 watchdog/badge-tick → 预期态，不报 error/warn'
+    );
+
     const boundaryMissing = evaluate(snapshot({
       schedule: baseSchedule({ activeHours: ahWindow }),
       alarms: baseAlarms()   // 无 ac-active-boundary

@@ -252,14 +252,19 @@ export function evaluateSample(rawSnapshot, previous = null, options = {}) {
   findings.push(...diagDelta.findings);
 
   // ---- 平台：看门狗与 badge-tick 存活 ----
+  // activeHours 时段外，边界关断路径（background.js teardown）会按设计 clear
+  // ac-watchdog/ac-badge-tick（0.9.x 起过夜静默只有 boundary/weather 两个闹钟），
+  // 此时缺失是预期态而非结构缺陷；仅时段内缺失才构成告警。
   if (Array.isArray(snapshot.alarms)) {
-    if (!activeAlarm(snapshot, 'ac-watchdog')) {
-      findings.push(finding('error', 'platform', 'watchdog-missing',
-        'ac-watchdog 缺失：看门狗是 0.9.34+ 零闹钟自愈的唯一通道，缺失即结构缺陷'));
-    }
-    if (!activeAlarm(snapshot, 'ac-badge-tick')) {
-      findings.push(finding('warn', 'platform', 'badge-tick-missing',
-        'ac-badge-tick 缺失：徽标循环每分钟自建，持续缺失说明 SW 主循环已停'));
+    if (activity.insideWindow) {
+      if (!activeAlarm(snapshot, 'ac-watchdog')) {
+        findings.push(finding('error', 'platform', 'watchdog-missing',
+          'ac-watchdog 缺失：看门狗是 0.9.34+ 零闹钟自愈的唯一通道，缺失即结构缺陷'));
+      }
+      if (!activeAlarm(snapshot, 'ac-badge-tick')) {
+        findings.push(finding('warn', 'platform', 'badge-tick-missing',
+          'ac-badge-tick 缺失：徽标循环每分钟自建，持续缺失说明 SW 主循环已停'));
+      }
     }
     // 未知 ac-* 闹钟：命名泄漏（漏 clear 的临时闹钟）的早期信号。
     for (const alarm of snapshot.alarms) {
