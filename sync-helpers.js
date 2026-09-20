@@ -526,6 +526,18 @@ function computePageTimerAdoption(localSchedule, pageTimerInput, opts = {}) {
   return { adopt: true, nextTriggerAt: expectedTrigger, source: 'page-timer', reason: 'deviation' };
 }
 
+// 把推导出的触发边界回推到**严格未来**。本地 nextTriggerAt 陈旧（超过一个周期）时，
+// Math.round 会先把结果拉回陈旧时刻附近，此时只 += 一个周期跳不回未来——例如陈旧 8 天
+// 配 30 分钟周期，+= 30min 后仍在 8 天前，采纳它等于把过去的时刻写进 nextTriggerAt。
+// 用闭式算步数而非 while，避免陈旧多年的输入走长循环。
+function snapTimerTriggerForward(triggerAt, now, cycleMs) {
+  const trigger = Number(triggerAt);
+  if (!Number.isFinite(trigger)) return NaN;
+  if (trigger >= now) return trigger;
+  const stepMs = Number.isFinite(cycleMs) && cycleMs > 0 ? cycleMs : 60000;
+  return trigger + (Math.floor((now - trigger) / stepMs) + 1) * stepMs;
+}
+
 // 提取（Fowler Extract Function）：由页面关机时刻推导期望的 PWM 触发边界（按 pwmState 映射到最近周期的关/开边界）。
 // 时长与 pwmPhaseDurations 同一口径：缺失/0/负数一律返回 null（采纳整体跳过），
 // 不伪造 60/60 或 1 分钟周期——page-timer 对齐宁可不动作，也不采信捏造几何。
@@ -544,10 +556,14 @@ function computeExpectedTriggerFromPageTimer(localSchedule, pageOffAt, now) {
     // AC 正开（下一步关）→ page timer 直接给"关"时刻
     // 按周期找最接近本地 nextTriggerAt 的"关"边界，避免 page timer 太远时跳到不合理的周期
     if (!localTrigger) {
+      // pageOffAt 已由 computePageTimerAdoption 经 parsePageTimerValue 保证 > now
       return { localTrigger, expectedTrigger: pageOffAt };
     }
-    let expectedTrigger = pageOffAt + Math.round((localTrigger - pageOffAt) / cycleMs) * cycleMs;
-    if (expectedTrigger < now) expectedTrigger += cycleMs;
+    const expectedTrigger = snapTimerTriggerForward(
+      pageOffAt + Math.round((localTrigger - pageOffAt) / cycleMs) * cycleMs,
+      now,
+      cycleMs
+    );
     return { localTrigger, expectedTrigger };
   }
 
@@ -556,12 +572,13 @@ function computeExpectedTriggerFromPageTimer(localSchedule, pageOffAt, now) {
   // 按周期找最接近本地 nextTriggerAt 的"开"边界（确保在未来）
   const baseOnAt = pageOffAt + offMs;
   if (!localTrigger) {
-    let expectedTrigger = baseOnAt;
-    while (expectedTrigger < now) expectedTrigger += cycleMs;
-    return { localTrigger, expectedTrigger };
+    return { localTrigger, expectedTrigger: snapTimerTriggerForward(baseOnAt, now, cycleMs) };
   }
-  let expectedTrigger = baseOnAt + Math.round((localTrigger - baseOnAt) / cycleMs) * cycleMs;
-  if (expectedTrigger < now) expectedTrigger += cycleMs;
+  const expectedTrigger = snapTimerTriggerForward(
+    baseOnAt + Math.round((localTrigger - baseOnAt) / cycleMs) * cycleMs,
+    now,
+    cycleMs
+  );
   return { localTrigger, expectedTrigger };
 }
 

@@ -2,6 +2,7 @@
 node_modules/
 
 # IDE / Editor
+.agents/
 .vscode/
 .idea/
 *.swp
@@ -23,3 +24,6 @@ build/
 .env.local
 # E2E browser profile
 .test-profile/
+
+# Stability watcher scratch ledger (tools/stability-watch.mjs 默认账本)
+.test-tmp/

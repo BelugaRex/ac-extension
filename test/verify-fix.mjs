@@ -18,6 +18,7 @@ import { runRecoveryPolicyCases } from './recovery-policy-cases.mjs';
 import { runScheduleMutationCases } from './schedule-mutation-cases.mjs';
 import { runSmartModeCases } from './smart-mode-cases.mjs';
 import { runBackgroundArmCases } from './background-arm-cases.mjs';
+import { runStabilityRulesCases } from './stability-rules-cases.mjs';
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -276,6 +277,8 @@ async function runTests() {
   runScheduleMutationCases(assertPass);
   runSmartModeCases(assertPass);
   await runBackgroundArmCases(assertPass);
+  console.log('\n\n=== 长期稳定性巡检规则引擎（tools/stability-watch）===\n');
+  runStabilityRulesCases(assertPass);
 
   console.log('\n\n=== 智能控制纯决策接口 (v0.8.0) ===\n');
   // K 映射（档位 0→0.50，档位 10→1.50）
@@ -1948,6 +1951,96 @@ async function runTests() {
   assertPass(computePageTimerAdoption(schedO, { found: true, value: '15:00' }, { now: now8 }) === null,
     '8O: 30s 偏差在窗内 → null');
 
+  // ---- 8P/8Q: 本地 nextTriggerAt 陈旧超过一个周期 → 采纳值必须在未来（0.9.52）----
+  // 0.9.52 起 deviation 分支把「单次 += cycleMs」换成 snapTimerTriggerForward。
+  // 旧写法在陈旧量 > 一个周期时跳不回未来：30/30 周期（cycleMs=60min）+ 本地 trigger
+  // 落在 24 小时前，Math.round 先把结果拉回陈旧时刻，再 +1 个周期仍在 24 小时前 ⇒
+  // 采纳一个过去的 nextTriggerAt（tryAdoptPageTimer 随后 delayMs<=0）。新写法闭式
+  // 回推到严格未来。
+  const staleLocalTrigger = now8 - 24 * 60 * 60 * 1000;   // 2024-01-14 14:00
+  const schedStaleOff = { enabled: true, pwmState: 'off', onMinutes: 30, offMinutes: 30, nextTriggerAt: staleLocalTrigger };
+  const adoptP = computePageTimerAdoption(schedStaleOff, { found: true, value: '16:00' }, { now: now8 });
+  assertPass(adoptP !== null && adoptP.adopt === true, '8P: pwmState=off + 陈旧本地 trigger → 仍采纳');
+  assertPass(adoptP && adoptP.nextTriggerAt > now8,
+    '8P: 采纳的 nextTriggerAt 严格在未来（旧单次 += 会落在 24 小时前）');
+  assertPass(adoptP && (adoptP.nextTriggerAt - now8) <= 60 * 60 * 1000,
+    '8P: 回推结果在 now + 一个周期内（60/30 周期的首个未来网格点）');
+
+  const schedStaleOn = { enabled: true, pwmState: 'on', onMinutes: 30, offMinutes: 30, nextTriggerAt: staleLocalTrigger };
+  const adoptQ = computePageTimerAdoption(schedStaleOn, { found: true, value: '15:00' }, { now: now8 });
+  assertPass(adoptQ !== null && adoptQ.adopt === true, '8Q: pwmState=on + 陈旧本地 trigger → 仍采纳');
+  assertPass(adoptQ && adoptQ.nextTriggerAt > now8,
+    '8Q: 采纳的 nextTriggerAt 严格在未来（pwmState=on 分支同修）');
+  assertPass(adoptQ && (adoptQ.nextTriggerAt - now8) <= 60 * 60 * 1000,
+    '8Q: 回推结果在 now + 一个周期内');
+
+  // 8P-cross: 锁死「绝不产出过去时刻」这一不变量本身——周期与陈旧量都取非整倍数，
+  // 排除「恰好整除」的巧合（旧 while/单次 += 两类写法在此同样会失败）。
+  const schedStaleOffOdd = { enabled: true, pwmState: 'off', onMinutes: 17, offMinutes: 13, nextTriggerAt: now8 - 8 * 24 * 60 * 60 * 1000 };
+  const adoptPOdd = computePageTimerAdoption(schedStaleOffOdd, { found: true, value: '16:00' }, { now: now8 });
+  assertPass(adoptPOdd !== null && adoptPOdd.nextTriggerAt > now8,
+    '8P-cross: 17/13 周期 + 陈旧 8 天 → 采纳值仍在未来');
+
+  // 8Q-cross: pwmState='on'、非整周期、非整陈旧量的同向对偶
+  const schedStaleOnOdd = { enabled: true, pwmState: 'on', onMinutes: 17, offMinutes: 13, nextTriggerAt: now8 - 8 * 24 * 60 * 60 * 1000 };
+  const adoptQOdd = computePageTimerAdoption(schedStaleOnOdd, { found: true, value: '15:00' }, { now: now8 });
+  assertPass(adoptQOdd !== null && adoptQOdd.nextTriggerAt > now8,
+    '8Q-cross: pwmState=on + 17/13 周期 + 陈旧 8 天 → 采纳值仍在未来');
+
+  // 8R: 回归护栏——page timer 本身是新鲜的、本地 trigger 也在未来时，几何不得被回推改动
+  // （防止「回推」被误实现成无条件搬到未来而破坏既有主场景 8G/8M）
+  const freshGuard = computePageTimerAdoption(schedOff, { found: true, value: '16:00' }, { now: now8 });
+  assertPass(freshGuard && freshGuard.nextTriggerAt === ts16,
+    '8R: 主场景 8G 几何不变（16:00 仍是 16:00，未被回推）');
+
+  // ---- 8S: picker 读回新鲜度闸门 pageTimerReadContradictsFreshProof（0.9.52）----
+  // 现网取证：UST 页面只在挂载时请求一次 /api/app/prepaid/ac-timer，30 秒轮询只打
+  // ac-balance/ac-status、**从不刷新 picker**（实测加载 33 分钟的 pinned 页一直显示
+  // 空，同刻服务器已有保险丝，location.reload() 后立刻显示）。所以长寿页读到的是
+  // 「加载那一刻」的快照。本闸门只在本机 storage 仍持有新鲜证明时判定矛盾——
+  // 跨设备场景没有可比对的本地真相，一律放行，不因「没有证据」拒绝跨设备同步。
+  const bgSourceForGate = fs.readFileSync(path.join(ROOT, 'background.js'), 'utf8');
+  const gateStart = bgSourceForGate.indexOf('function pageTimerReadContradictsFreshProof(');
+  const gateEnd = bgSourceForGate.indexOf('\nfunction sleep(ms)', gateStart);
+  const gateBody = gateStart >= 0 && gateEnd > gateStart
+    ? bgSourceForGate.slice(gateStart, gateEnd)
+    : '';
+  const makeGate = () => new Function(
+    'isPageTimerProofFresh', 'parsePageTimerValue', 'PAGE_TIMER_PROOF_MATCH_TOLERANCE_MS',
+    `${gateBody}; return pageTimerReadContradictsFreshProof;`
+  )(isPageTimerProofFresh, parsePageTimerValue, 90000);
+  const proofSchedule = {
+    pageTimerMinutes: 120,
+    pageTimerTargetAt: ts16,      // 16:00，对 now8=14:00 仍是 2 小时后
+    pageTimerRetryAt: 0
+  };
+  assertPass(gateBody.length > 0, '8S: pageTimerReadContradictsFreshProof 存在于 background.js');
+
+  const contradictionEmpty = makeGate()({ found: true, value: null, title: null }, proofSchedule, { now: now8 });
+  assertPass(contradictionEmpty === '页面读回为空',
+    '8S-1: 持新鲜证明而页读回空 → 判为矛盾（陈旧快照的典型形态）');
+
+  const contradictionOther = makeGate()({ found: true, value: '17:00', title: '17:00' }, proofSchedule, { now: now8 });
+  assertPass(contradictionOther.includes('不一致'),
+    '8S-2: 持新鲜证明而页读回别的时刻 → 判为矛盾');
+
+  const agreeSame = makeGate()({ found: true, value: '16:00', title: '16:00' }, proofSchedule, { now: now8 });
+  assertPass(agreeSame === '',
+    '8S-3: 页读回与本机新鲜证明一致 → 放行');
+
+  const noProof = makeGate()({ found: true, value: '16:00', title: null }, { pageTimerMinutes: 0, pageTimerTargetAt: 0 }, { now: now8 });
+  assertPass(noProof === '',
+    '8S-4: 无新鲜证明（跨设备场景）→ 不判定，保持原有跨设备同步能力');
+
+  const staleProof = makeGate()({ found: true, value: '16:00', title: '16:00' },
+    { pageTimerMinutes: 120, pageTimerTargetAt: now8 - 60 * 60 * 1000, pageTimerRetryAt: 0 }, { now: now8 });
+  assertPass(staleProof === '',
+    '8S-5: 证明已过期（目标在过去）→ 不判定，证据不足时宁可不动作');
+
+  const unparsable = makeGate()({ found: true, value: 'xx', title: 'xx' }, proofSchedule, { now: now8 });
+  assertPass(unparsable.includes('无法解析'),
+    '8S-6: 页读回无法解析为未来时刻 → 判为矛盾');
+
   // ===== 用例 9: v0.5.12 AC 开关单一递归收敛链路 =====
   // 真实 AntD 点击仍需 Edge 手动验证；这里锁定会导致重复提示音的源码结构不变量：
   // 主世界每轮只 click 一次、10 秒后递归复查，background/content 不再叠加第二套点击重试。
@@ -3155,15 +3248,29 @@ async function runTests() {
       && !isACHomePageTab({ url: 'https://w5.ab.ust.hk/njggt/app/login/home' }),
     '9V: 精确 home 真值表拒绝 slash、query、hash、相似路径、billing-cycle 与登录后缀');
 
-  assertPass(toggleOnceBody.includes('tabs.find(tab => isACHomePageTab(tab) && !tab.discarded)')
-      && !toggleOnceBody.includes('tabs[0]')
-      && toggleOnceBody.includes('await createHiddenHomeTab()')
-      && getStatusBody.includes('tabs.find(candidate => isACHomePageTab(candidate) && !candidate.discarded)')
-      && getStatusBody.includes('[await getExactACHomeTab(controlTabId)]')
+  // 0.9.52：只读选择从三处各自的 `tabs.find(...)` 收敛到 pickACHomeTabForRead。
+  // 该 helper 必须自己滤「精确 home + 有 id + 非 discarded」且**不**套 pinned
+  // （读要新鲜度、不要所有权），调用点不得再回到 tabs[0] 或裸 find。
+  const pickReadStart = backgroundSource.indexOf('async function pickACHomeTabForRead(');
+  const pickReadEnd = backgroundSource.indexOf('\n// 0.9.52 新鲜度闸门', pickReadStart);
+  const pickReadBody = pickReadStart >= 0 && pickReadEnd > pickReadStart
+    ? backgroundSource.slice(pickReadStart, pickReadEnd)
+    : '';
+  assertPass(pickReadBody.includes('isACHomePageTab(tab) && Number.isInteger(tab?.id) && !tab.discarded')
+      && !pickReadBody.includes('tabs[0]')
+      && !pickReadBody.includes('tab.pinned')
+      && getStatusBody.includes('await pickACHomeTabForRead()')
+      && getStatusBody.includes('getExactACHomeTab(controlTabId)')
+      && getStatusBody.includes('tab.discarded')
+      && !getStatusBody.includes('tabs.find(')
       && !getStatusBody.includes('tabs[0]')
-      && adoptTimerBody.includes('tabs.find(t => isACHomePageTab(t) && !t.discarded)')
-      && !adoptTimerBody.includes('tabs[0]'),
-    '9W: toggle/status/page-timer adoption 只选择精确 home；写路径缺失时创建隐藏 home');
+      && adoptTimerBody.includes('await pickACHomeTabForRead()')
+      && !adoptTimerBody.includes('tabs.find(')
+      && !adoptTimerBody.includes('tabs[0]')
+      && toggleOnceBody.includes('tabs.find(tab => isACHomePageTab(tab) && !tab.discarded)')
+      && !toggleOnceBody.includes('tabs[0]')
+      && toggleOnceBody.includes('await createHiddenHomeTab()'),
+    '9W: toggle/status/page-timer adoption 只选择精确 home；只读选择统一走 pickACHomeTabForRead（最新非 discarded、不套 pinned，owned 路径另守 discarded），写路径缺失时创建隐藏 home');
     assertPass(backgroundSource.includes('async function sendMessageToExactACHome(')
       && backgroundSource.includes('timeoutMs = 0')
       && backgroundSource.includes('requireAutomationAllowed = false')
@@ -3263,6 +3370,14 @@ async function runTests() {
     '\nasync function ensureScheduleClock()',
     'getCurrentACStatus recovery'
   );
+  // 0.9.52：getCurrentACStatus 的默认分支改走 pickACHomeTabForRead，此处必须一并
+  // 注入真源码（而不是打桩），否则这条「不刷新/不导航」的恢复钉就测不到真实选择路径。
+  const pickReadForRecovery = extractSourceSection(
+    backgroundSource,
+    'async function pickACHomeTabForRead(',
+    '\n// 0.9.52 新鲜度闸门',
+    'pickACHomeTabForRead recovery'
+  );
   const loadStatusRecovery = new Function(
     'chrome',
     'isACHomePageTab',
@@ -3270,7 +3385,7 @@ async function runTests() {
     'appendDiagnosticLog',
     'console',
     'AC_PAGE',
-    `${contentRecoverySource}\n${statusRecoverySource}; return { getCurrentACStatus };`
+    `${pickReadForRecovery}\n${contentRecoverySource}\n${statusRecoverySource}; return { getCurrentACStatus };`
   );
   let staleReceiverReady = false;
   let staleReceiverSendCount = 0;

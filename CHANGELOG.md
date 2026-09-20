@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.52
+
+- page-timer 采纳链过期防护（读取链路，现场长寿页驱动）：UST 页面只在挂载时请求一次 `/api/app/prepaid/ac-timer`、30 秒轮询只打 balance/status **从不刷新 picker**（现网实测：加载 33 分钟的 pinned 页一直显示空，同刻服务器已有保险丝，`location.reload()` 后立刻显示）。旧代码有两个因此而来的缺陷，本版全修：
+  1. `computeExpectedTriggerFromPageTimer` 回推只用「单次 += cycleMs」，本地 `nextTriggerAt` 陈旧超过一个周期时（现场实例：停在 8 天前）采纳值仍在过去 ⇒ `delayMs <= 0` 阻止闹钟创建。改为闭式 `snapTimerTriggerForward`（floor 步数，无长循环），deviation 与 local-no-trigger 两条分支、`pwmState=on/off` 两个方向全部覆盖；主场景几何不变（回归钉 8R 锁死）。
+  2. 读取链路三处 `tabs.find(isACHomePageTab && !discarded)` 收敛为 `pickACHomeTabForRead`（取 tabId 最大 = 最晚创建的精确 home，读取要新鲜度不要所有权）；新增 `pageTimerReadContradictsFreshProof` 新鲜度闸门——本机 storage 仍持新鲜证明而该页读回与之矛盾（空/另一时刻）时判定陈旧快照并放弃采纳，记 ⚠️ `page-timer-adopt-stale`。跨设备无本地真相时放行（与写入侧同一哲学）。
+- 回归钉：verify-fix 新增 8P/8Q（含 17/13 非整周期对偶 8P-cross/8Q-cross）、8R 几何护栏、8S 新鲜度闸门切片断言、9W 只读选择收敛（主回归 867→879，含 stability 夹具）；架构 327、文档 71、picker 10/10。
+- 工具入库（无产品行为变化）：`tools/stability-watch.mjs` + `tools/stability-rules.mjs` + `tools/cdp-min.mjs` + `test/stability-rules-cases.mjs`——长期稳定性巡检（循环/智能/限时三核心功能 + 平台结构），CDP 直采或离线快照，JSONL 账本，`--release-gate` 三档发布判据。详见 `test/README.md`。
+- 两天级全功能 soak 入库（无产品行为变化）：`tools/longrun-mcp.mjs` + `test/longrun-scenario.json`——持续 ≥48h 的场景化测试，覆盖循环模式 / 智能模式 / 限时运行三大功能的配合与平台结构。执行面 = **Chrome MCP**（外侧浏览器里 Load Unpacked 的 dist 构建就是被测对象）：MCP `evaluate_script` 在扩展 SW 上采快照（与 watch 同一本账本、同一记录语义），注入经 `chrome.storage.sync` 通道（切驱动 / 启停限时运行 / 写陈旧学习态验 newer-wins）。`phase` 出当前阶段执行单，`report` 出阶段覆盖 + 驱动覆盖 + 跨阶段违例 + soak 判据。注意：本机（浏览器在 Windows 侧）**没有裸 CDP 端口**，watch 无人值守档仅 CDP 可用时启用；MCP 检查点为日常采样面。首发检查点已上账：0.9.52 live、`ac-active-boundary` 指向 23:00、`ac-smart` 相位翻转正常。
+- 冻结记录：09:18 `bash ./build.sh` 重建 dist/（0.9.52）并打包 `releases/ac-ust-v0.9.52.zip`；releases/ 经 `tools/clean-releases.py --keep 3` 收敛为 50/51/52 三版；Edge 侧扩展已 reload 到 0.9.52 并经 MCP 探针验证版本一致。版本 bump 0.9.52（PATCH）。全量门禁 5/5（源码档，重跑回填）。提交待回填。
+
 ## 0.9.51
 
 - 隐藏页终态即关：页面定时器写入页与开机布防控制页在 finally 终态调用新的

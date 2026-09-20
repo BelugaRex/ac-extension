@@ -2491,24 +2491,39 @@ async function tryAdoptSyncedState(reason = '', explicitRemote = null) {
 // computePageTimerAdoption 决策 → 若采纳则更新 nextTriggerAt + 重排 ac-pwm 闹钟 +
 // 把修正后的相位推回 chrome.storage.sync。
 //
-// 优雅降级：page timer 并非服务器同步时，读回的是本机刚写的值——偏差 <
-// toleranceMs(60s)，computePageTimerAdoption 返回 null，不干预，功能等于关闭。
+// 0.9.52 更正旧注释的错误前提：UST 页面**只在挂载时请求一次**
+// /api/app/prepaid/ac-timer，30 秒轮询只打 ac-balance/ac-status、从不刷新
+// picker，所以长寿页读到的**不是**「本机刚写的值」，而是「该页加载那一刻」的快照
+// （现网实测：加载 33 分钟的 pinned 页一直显示空，同刻服务器已有保险丝，
+// location.reload() 后立刻显示正确值）。因此优雅降级不能只靠 toleranceMs，
+// 还必须先判定这次读回是否与本机新鲜证明矛盾。
 async function tryAdoptPageTimer(reason = '') {
   if (isSmartAutomationEnabled()
       || !isAutomationAllowed()
       || isCurrentPwmStepRunning()) return false;
   const automationRevision = pwmRuntimeRevision;
   try {
-    const tabs = await chrome.tabs.query({ url: 'https://w5.ab.ust.hk/njggt/app/*' });
-    if (!isAutomationOperationCurrent(automationRevision)
-        || isCurrentPwmStepRunning()) return false;
-    const tab = tabs.find(t => isACHomePageTab(t) && !t.discarded);
+    const tab = await pickACHomeTabForRead();
     if (!tab?.id) return false;
 
     const result = await sendReadMessageToExactACHome(tab.id, { action: 'getPageTimer' });
     if (!isAutomationOperationCurrent(automationRevision)
         || isCurrentPwmStepRunning()) return false;
     if (!result || !result.found) return false;
+
+    // 新鲜度闸门：本机 storage 仍持有新鲜证明而该页读回与之矛盾 ⇒ 该页是陈旧快照。
+    // 宁可不采纳，也不把陈旧 picker 当成跨设备的服务器真相。
+    const staleReason = pageTimerReadContradictsFreshProof(result, schedule);
+    if (staleReason) {
+      console.warn(
+        `[AC扩展] page-timer ${reason} 判定本次 picker 读回为陈旧快照，放弃采纳: ${staleReason}`
+      );
+      void appendDiagnosticLog('warn', 'page-timer-adopt-stale', new Error(
+        `${reason}：picker 读回与本机新鲜页面定时器证明矛盾（${staleReason}），`
+        + '已判定该页为陈旧快照并放弃本次采纳'
+      ));
+      return false;
+    }
 
     const adopt = computePageTimerAdoption(schedule, result, { now: Date.now() });
     if (!adopt) return false;
@@ -5267,6 +5282,10 @@ async function waitUntil(promise) {
 // ----- 官方推荐：scripting.executeScript 兜底，当 content script 未加载时强制注入 -----
 const CONTENT_SCRIPT_PROBE_TIMEOUT_MS = 1000;
 const CONTENT_SCRIPT_READ_TIMEOUT_MS = 1000;
+// 0.9.52：picker 读回与本机新鲜页面定时器证明的比对容差。与
+// isPageTimerProofFresh 的 graceMs(90s) 取同一数值——picker 只有 HH:MM 精度，
+// 且新鲜页的回写与 storage 落盘之间有秒级 slack。
+const PAGE_TIMER_PROOF_MATCH_TOLERANCE_MS = 90000;
 
 async function ensureContentScriptLoaded(tabId) {
   if (!await getExactACHomeTab(tabId)) return false;
@@ -5920,14 +5939,59 @@ function isACHomePageTab(tab) {
   return tab?.url === AC_PAGE;
 }
 
+// 只读链路的标签选择。0.9.52：原先三处读路径各自写
+// `tabs.find(isACHomePageTab && !discarded)`，等于「query 顺序里的第一个页」，三处
+// 行为还互不一致（consolidateACTabs 另有 pinned 口径）。统一为「最新的非 discarded 精确
+// home」——读取要的是新鲜度而不是所有权，故这里**不**套用 consolidateACTabs 的 pinned
+// 优先；tabId 单调递增，取最大即最晚创建。
+// 注意：这只统一选择顺序，**不**消除「长寿页 picker 是挂载时一次性快照」的风险，
+// 那个由 tryAdoptPageTimer 的 pageTimerReadContradictsFreshProof 判定。
+async function pickACHomeTabForRead() {
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({ url: 'https://w5.ab.ust.hk/njggt/app/*' });
+  } catch (_) {
+    return null;
+  }
+  const homeTabs = tabs.filter(
+    tab => isACHomePageTab(tab) && Number.isInteger(tab?.id) && !tab.discarded
+  );
+  if (homeTabs.length === 0) return null;
+  return homeTabs.reduce((latest, tab) => (tab.id > latest.id ? tab : latest), homeTabs[0]);
+}
+
+// 0.9.52 新鲜度闸门：UST 页面只在挂载时请求一次 /api/app/prepaid/ac-timer，30 秒
+// 轮询只打 ac-balance/ac-status、**从不刷新 picker**，所以长寿页读到的是「加载那一
+// 刻」的快照。若本机 storage 仍持有新鲜证明（说明我们刚写过保险丝），而该页读回的值
+// 与之矛盾（空或另一个时刻），这个页读必然不可信——宁可不采纳，也不把陈旧快照当成
+// 跨设备的服务器真相。
+// 局限（已知、故意不收窄）：只有「本机刚写过的」矛盾可判定。别的设备刚写而本机页陈
+// 旧时没有可比对的本地真相，只能靠新鲜页读回才能对齐；要覆盖那一类必须改为每次读都
+// 建新鲜页，属于策略与标签翻涌成本的选择，留作者决定。
+function pageTimerReadContradictsFreshProof(pageTimerRead, currentSchedule, opts = {}) {
+  const now = Number.isFinite(opts.now) ? opts.now : Date.now();
+  if (!isPageTimerProofFresh(currentSchedule, opts)) return '';
+  const proofTargetAt = Number(currentSchedule?.pageTimerTargetAt);
+  if (!Number.isSafeInteger(proofTargetAt) || proofTargetAt <= 0) return '';
+  const value = String(pageTimerRead?.value || pageTimerRead?.title || '').trim();
+  if (!value) return '页面读回为空';
+  const parsed = parsePageTimerValue(value, now);
+  if (!parsed || !parsed.valid) return `页面读回值无法解析为未来时刻（${value}）`;
+  if (Math.abs(parsed.targetMs - proofTargetAt) > PAGE_TIMER_PROOF_MATCH_TOLERANCE_MS) {
+    return `页面读回 ${value} 与本机新鲜证明目标 ${new Date(proofTargetAt).toLocaleTimeString()} 不一致`;
+  }
+  return '';
+}
+
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 async function getCurrentACStatus(controlTabId = null) {
-  const tabs = controlTabId === null
-    ? await chrome.tabs.query({ url: 'https://w5.ab.ust.hk/njggt/app/*' })
-    : [await getExactACHomeTab(controlTabId)];
-  const tab = tabs.find(candidate => isACHomePageTab(candidate) && !candidate.discarded);
-  if (!tab?.id) {
+  const tab = controlTabId === null
+    ? await pickACHomeTabForRead()
+    : await getExactACHomeTab(controlTabId);
+  // owned 路径沿用旧口径：被 Chrome 丢弃（discarded）的固定页不得作为只读来源；
+  // pickACHomeTabForRead 已在内部滤掉 discarded，这里只补 owned 分支的同一守卫。
+  if (!tab?.id || tab.discarded) {
     return { isOn: null, error: '精确 AC home 页面未打开' };
   }
   try {
@@ -5938,8 +6002,7 @@ async function getCurrentACStatus(controlTabId = null) {
 }
 
 async function getCurrentPageTimer() {
-  const tabs = await chrome.tabs.query({ url: 'https://w5.ab.ust.hk/njggt/app/*' });
-  const tab = tabs.find(candidate => isACHomePageTab(candidate) && !candidate.discarded);
+  const tab = await pickACHomeTabForRead();
   if (!tab?.id) {
     return { found: false, value: null, error: '精确 AC home 页面未打开' };
   }

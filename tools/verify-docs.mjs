@@ -148,11 +148,17 @@ async function verifyProtectedFiles() {
 // ---------------------------------------------------------------
 // 2) 三件套预算：硬上限失败，软目标只警告
 // ---------------------------------------------------------------
-
+// 2026-09-20 上调（作者指示「优化一下三件套的上限」）。原值 task_plan 120/180、
+// findings 260/360、progress 180/240。上调理由：三份按用途分工后，task_plan 长期贴着
+// 软目标运行、findings 的耐久事实面（PWM/智能天气/占空比/诊断/测试治理）本身在增长，
+// 每次交接都要先压缩才动笔，反而挤掉当前状态与风险说明。上调同时保留 2:3 的软/硬比例
+// 与「超出软目标先去重」的纪律——提高天花板不等于放宽容积。
+// 注意：本表与 `.vscode/ac-ust指北.md` 的预算句是两份手写真相源，改这里必须同步改那
+// 一句（无交叉断言兜底）。
 const SUITE_BUDGETS = [
-  { file: 'task_plan.md', soft: 120, hard: 180 },
-  { file: 'findings.md', soft: 260, hard: 360 },
-  { file: 'progress.md', soft: 180, hard: 240 }
+  { file: 'task_plan.md', soft: 150, hard: 225 },
+  { file: 'findings.md', soft: 320, hard: 480 },
+  { file: 'progress.md', soft: 240, hard: 360 }
 ];
 
 async function verifySuiteBudget() {

@@ -251,6 +251,11 @@ print(round(os.path.getsize(sys.argv[1]) / 1024, 1))
 PY
 )"
 
+# releases/ 定期清理：只保留最近 3 版 ZIP（--protect 传刚打好的这版，双保险）。
+# ZIP 全部被 .gitignore 排除、历史哈希已在 progress 归档，堆多无价值；
+# build.sh 是 Python-only 契约，故清理器同为 Python。
+python3 "$ROOT/tools/clean-releases.py" --keep 3 --protect "$VERSION"
+
 echo ""
 echo "============================================"
 echo "Build complete!"

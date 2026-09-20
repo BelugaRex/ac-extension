@@ -131,6 +131,63 @@ node test/e2e-verify.cjs
 - 可在扩展路径后再传 Openbox 可执行路径（如 `.test-profile/window-manager/extracted/usr/bin/openbox`），并把相邻 `usr/lib/x86_64-linux-gnu` 加入 `LD_LIBRARY_PATH`。脚本负责启动/回收这个隔离窗口管理器；指定后最小化不成功会失败而非跳过。只在独立 Xvfb 显示中使用该参数。
 - 上述结果不等于真实 Windows 遮挡策略、浏览器冻结或下一次半点空调运行已验收；真实环境仍按下列清单核对。
 
+### `tools/stability-watch.mjs`（长期稳定性巡检，三大核心功能）
+
+**用途**：自动记录插件长期运行是否稳定，覆盖循环模式（`ac-pwm`）、智能模式（`ac-smart`）、限时运行（`activeHours`/`ac-active-boundary`）三个核心功能与平台结构（零闹钟、双驱动、看门狗、SW 崩溃、诊断突发）。判定内核 `tools/stability-rules.mjs` 是纯函数（无 chrome/DOM/网络），夹具 `test/stability-rules-cases.mjs` 随 `verify-fix.mjs` 主回归执行；采样客户端 `tools/cdp-min.mjs` 零依赖手搓 WebSocket（Node 20 无全局 WebSocket）。
+
+```bash
+# 采一份快照并判定（默认 CDP 直连本地浏览器 SW）
+node tools/stability-watch.mjs sample
+
+# 持续巡检：每 5 分钟一份，Ctrl-C 收尾并自动出报告
+node tools/stability-watch.mjs watch --interval 300
+
+# 汇总最近 24h 账本；--release-gate 给发布判据（退出码 0 可推 / 1 不可推 / 3 证据不足）
+node tools/stability-watch.mjs report --hours 24 --release-gate
+
+# 规则引擎自检（不连浏览器）
+node tools/stability-watch.mjs self-test
+```
+
+- **活采（CDP）**：浏览器需在 `chrome://inspect/#remote-debugging`（Edge 是 `edge://inspect`）打开远程调试。端口从 `~/.config/*/DevToolsActivePort` 自动发现，回退 9222（`--port` 覆盖）。多个扩展都有 `background.js` SW 时用 `--extension-id <32位ID>` 点名。探针只读 `chrome.storage.local`（`ac_schedule`/`ac_diagnostic_log`）与 `chrome.alarms.getAll()`，顺带取浏览器本地墙上时钟（限时运行按浏览器时区判断）。
+- **离线快照**：`--source file --file <json>` 接受 LevelDB 取证导出（`ac_schedule`/`ac_diagnostic_log` 键）或 CDP 形状直采 JSON。离线看不到活动闹钟，闹钟类检查降级为 unknown（**看不到 ≠ 坏**，跨设备无本地真相一律放行）。
+- **账本**：默认 `.test-tmp/stability/samples-YYYYMMDD.jsonl`（gitignore 已忽略，`--store` 可改）。采集失败记 `collector-error`，不进插件健康度分母，但进报告的证据完整率——探针挂了不冤枉插件，插件坏了也逃不过 `report`。
+- **判据口径**：结构类 warn（缺闹钟、过期触发、保险丝失效等）标 sticky，同一 code 连续两份快照出现才升级 error——45s 确认轮询、5min 看门狗自愈都允许单份快照 warn；诊断事件按增量计，首份快照只建基线。
+- **发布判据三档**：`pass`（无 error、证据链完整、样本 ≥12 份且 2h 内有新采样）/ `fail`（有 error 级事件或最新快照仍红）/ `inconclusive`（样本不足或成功率 <80%——不算过，重采就是）。
+- 手动触发为主（需要浏览器挂着自己跑），不与 `run-all.mjs` 门禁链式挂钩；规则引擎的正确性由主回归的 63 条夹具保证。
+
+### `tools/clean-releases.py`（releases/ 定期清理）
+
+**用途**：`build.sh` 每个版本都往 `releases/` 落一个 `ac-ust-v<semver>.zip`，不清会无限堆积（2026-09-20 实测已 52 个、12MB）。ZIP 全部被 `.gitignore` 的 `*.zip` 排除、不进 Git；历史版本 SHA-256 已归档在规划三件套的 progress 归档里，哈希可查、二进制不必留。策略 = **按 semver 数值排序保留最近 3 版**，`build.sh` 打包成功后自动执行，也可手动跑（VS Code 任务 `AC-UST: Clean releases (WSL)`）。
+
+```bash
+python3 tools/clean-releases.py --keep 3      # 默认策略（build.sh 自动档同参数）
+python3 tools/clean-releases.py --dry-run     # 只列将删清单，不动文件
+python3 tools/clean-releases.py --keep 5      # 想多留几版
+```
+
+- **数值排序**：`v0.9.10 > v0.9.2`（字典序会判反），只认严格三段 `ac-ust-v<x.y.z>.zip`。
+- **安全边界**：只删上述形状的文件；未识别文件名（如 `-beta`、`notes.txt`）与 `README.md` 一律列出但不删；`--protect` 指定版本与 manifest.json 当前版本的 ZIP 永远保留（build.sh 用前者传刚打好的版本，双保险）。
+- 不在 `run-all.mjs` 门禁链里：它会改文件系统状态，是维护动作而非测试。
+
+### `tools/longrun-mcp.mjs`（两天级全功能 soak，Chrome MCP 执行面）
+
+**用途**：持续 ≥48h 的场景化稳定性测试，覆盖循环模式 / 智能模式 / 限时运行三大功能的**配合**（相位翻转、23:00 边界暂停、08:00 边界重开、跨模式切换、SW 重启恢复、页读采纳）+ 平台结构（看门狗、徽标、天气轮询）。被测对象 = 外侧浏览器里 Load Unpacked 的 **dist 构建**（用户真机插件）；`init` 时把 manifest 版本钉为 `expectedVersion`，活体探针版本不符直接判 fail。
+
+```bash
+node tools/longrun-mcp.mjs init                   # 模板 test/longrun-scenario.json → 锚定 .test-tmp/longrun/scenario.json
+node tools/longrun-mcp.mjs probe                  # 打印 MCP 探针（在扩展 SW 上 evaluate_script）
+node tools/longrun-mcp.mjs record <file.json>     # MCP 探针输出上账（与 watch 同一本账本、同一记录语义）
+node tools/longrun-mcp.mjs phase                  # 当前阶段执行单（期望 + MCP 注入片段）
+node tools/longrun-mcp.mjs report --release-gate  # 阶段/驱动覆盖 + 跨阶段违例 + soak 判据（退出码 0/1/3）
+```
+
+- **场景**：`test/longrun-scenario.json` 五个时钟锚定阶段（Day1 智能 → 深夜限时边界 → Day2 循环 → 深夜切回智能 + 压力注入 → Day3 晨边界重开）；`requireDrivers: [smart, pwm]` + 阶段覆盖缺一不可判过。
+- **注入走 sync 通道**：配置变更（切驱动、启停限时运行、写陈旧学习态）一律写 `chrome.storage.sync` 的 `ac_schedule_sync`（`schemaVersion: 1`，`syncedAt` 取 +60s 避开自回环抑制）。**不要**直接写 `storage.local`：onChanged 的 local 分支故意只同步内存、不重排闹钟（防 runPwmStep 写盘抖动），local 注入会静默失效——2026-09-20 实测踩坑：local 写 `activeHours.enabled=true` 后 `ac-active-boundary` 不补布，改走 sync 通道「关再开」两次写入后正常补布并指向 23:00。
+- **采样双面**：① Chrome MCP 检查点（本机唯一可用通道——浏览器在 Windows 侧、WSL 内无裸 CDP 端口），智能体在阶段边界经 `evaluate_script`（serviceWorkerId 指向扩展 SW，注意 reload 后换新 sw-N）跑 probe 并存盘 `record`；② `stability-watch.mjs watch` 无人值守档仅当浏览器带 `--remote-debugging-port=<port>` 启动时才可用（本机当前不行，别空转污染证据完整率）。
+- **账本与判据**：与 stability-watch 共用 `.test-tmp/stability/` JSONL 账本；`report` 在规则引擎发布判据之上叠加跨阶段核对（时段外驱动闹钟泄漏 / 驱动不符 / 版本漂移 = error，缺期望闹钟 = warn）与覆盖矩阵（阶段、驱动、相位翻转次数、诊断事件源）。
+- 首发实录（2026-09-20 09:34，0.9.52 live）：智能模式相位翻转正常、页定时器写入与智能 off 段吻合、`ac-active-boundary` 指向当晚 23:00；**当晚 23:00 边界关机与次日 08:00 重开为首个真实验证点**，Day2 循环模式切换与深夜压力注入次之。
+
 ## 用户手动验证清单
 
 每次代码改动后,用户在 Edge 中:
