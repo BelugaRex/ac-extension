@@ -41,6 +41,7 @@ export const KNOWN_ALARMS = Object.freeze([
 const TRANSIENT_ALARM_PREFIX = 'ac-close-tab-';
 
 // 判定常量（与 background.js 同口径的取值的理由写在各自注释里）。
+const MINUTE = 60_000;                            // 毫秒/分钟：智能半点槽位算术用
 const ALARM_TRIGGER_SYNC_TOLERANCE_MS = 90_000;   // 与 pageTimerProof 新鲜 grace 同值：秒级 slack + HH:MM 精度
 const TRIGGER_OVERDUE_MS = 5 * 60_000;            // 看门狗 5min 粒度：超过它还没修就是病
 const PAGE_TIMER_STALE_GRACE_MS = 5 * 60_000;     // 保险丝目标过期宽限（刚跨相位/刚点火都允许）
@@ -448,6 +449,38 @@ export function evaluateSample(rawSnapshot, previous = null, options = {}) {
       }
     }
 
+    // 0.9.53 漏节点检测：正在等开机（smartState='on'）而驱动触发锚在更晚边界，
+    // 且当前半点槽位的补开锚点仍有跑道——「开机半点被静默顺延」的指纹
+    // （2026-09-20 soak 15:30 现场家族；产品侧看门狗 healSmartMissedOnNode 同源，
+    // 台架这层是纵深防御：产品自愈失效时由修复阶梯接管）。
+    if (schedule.smartState === 'on'
+        && onMinutes > 0 && onMinutes < SMART_CYCLE_MINUTES
+        && !(Number(schedule.smartRetryScheduledAt) > 0)) {
+      const pendingTriggerAt = Number(schedule.smartNextTriggerAt) || 0;
+      const plannedOnAt = Number(schedule.smartPlannedOnAt) || 0;
+      const fuseTargetAt = Number(schedule.pageTimerTargetAt) || 0;
+      if (pendingTriggerAt > now && plannedOnAt === 0 && fuseTargetAt === 0) {
+        const slotDate = new Date(now);
+        const slotOffsetMs = (slotDate.getMinutes() % 30) * MINUTE
+          + slotDate.getSeconds() * 1000 + slotDate.getMilliseconds();
+        const slotStartAt = now - slotOffsetMs;
+        const cycleMs = SMART_CYCLE_MINUTES * MINUTE;
+        if (pendingTriggerAt >= slotStartAt + cycleMs) {
+          const anchorAt = Math.max(
+            slotStartAt + (SMART_CYCLE_MINUTES - onMinutes) * MINUTE,
+            now + 60000
+          );
+          if (anchorAt < slotStartAt + cycleMs) {
+            findings.push(finding('error', 'smart', 'smart-on-missed-node',
+              `半点 ${new Date(slotStartAt).toLocaleTimeString()} 的开机节点被跳过`
+              + `（下一触发 ${new Date(pendingTriggerAt).toLocaleTimeString()}、`
+              + `补开锚点仍有跑道）：无保险丝、无补开在飞、无重试在排，`
+              + '属静默顺延——重布 ac-smart 到该边界即可走迟到补开'));
+          }
+        }
+      }
+    }
+
     if (Array.isArray(snapshot.alarms) && !activeAlarm(snapshot, 'ac-smart-weather')) {
       findings.push(finding('warn', 'smart', 'smart-weather-alarm-missing',
         'ac-smart-weather 缺失：天气预取停滞，体感估计将随 EWMA 超龄出局'));
@@ -532,6 +565,7 @@ export function summarizeRecords(records, options = {}) {
   const inWindow = valid.filter(record => Number(record.at) >= from);
   const samples = inWindow.filter(record => record.kind === 'sample');
   const collectorErrors = inWindow.filter(record => record.kind === 'collector-error');
+  const repairs = inWindow.filter(record => record.kind === 'repair');
 
   const featureInit = () => ({ active: 0, error: 0, warn: 0, clean: 0 });
   const features = { pwm: featureInit(), smart: featureInit(), 'active-hours': featureInit(), platform: featureInit() };
@@ -595,7 +629,18 @@ export function summarizeRecords(records, options = {}) {
     features,
     incidents: incidentList,
     latest,
-    collectorErrorList: collectorErrors.map(record => ({ at: record.at, error: record.error }))
+    collectorErrorList: collectorErrors.map(record => ({ at: record.at, error: record.error })),
+    repairs: {
+      total: repairs.length,
+      ok: repairs.filter(record => record.outcome === 'ok').length,
+      failed: repairs.filter(record => record.outcome === 'failed').length,
+      escalated: repairs.filter(record => record.action === 'escalate').length,
+      byRung: repairs.reduce((acc, record) => {
+        if (record.action !== 'repair') return acc;
+        acc[record.rung || 'unknown'] = (acc[record.rung || 'unknown'] || 0) + 1;
+        return acc;
+      }, {})
+    }
   };
 }
 

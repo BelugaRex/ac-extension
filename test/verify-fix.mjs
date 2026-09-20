@@ -20,6 +20,7 @@ import { runSmartModeCases } from './smart-mode-cases.mjs';
 import { runBackgroundArmCases } from './background-arm-cases.mjs';
 import { runStabilityRulesCases } from './stability-rules-cases.mjs';
 import { runLongrunMcpCases } from './longrun-mcp-cases.mjs';
+import { runSoakRepairCases } from './soak-repair-cases.mjs';
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -283,6 +284,9 @@ async function runTests() {
 
   console.log('\n\n=== 两天级 soak 编排（tools/longrun-mcp）===\n');
   runLongrunMcpCases(assertPass);
+
+  console.log('\n\n=== soak 台架自动监管（tools/soak-repair）===\n');
+  runSoakRepairCases(assertPass);
 
   console.log('\n\n=== 智能控制纯决策接口 (v0.8.0) ===\n');
   // K 映射（档位 0→0.50，档位 10→1.50）
@@ -2331,6 +2335,20 @@ async function runTests() {
       && healBody9C7.includes('smart-on-fuse-healed')
       && backgroundSource.includes('healSmartOnMissingFuse().catch'),
     '9C-7: ensure-on defer 后看门狗补确认——AC 实际 ON 且保险丝缺失时按计划锚点补写保险丝并清横幅，「ON 无保险丝」窗口从 ≤30min 收窄到 ≤5min（现场 23:00 快照回归钉）');
+  const healFnIdx9C9 = backgroundSource.indexOf('async function healSmartMissedOnNode()');
+  const healBody9C9 = healFnIdx9C9 > 0
+    ? backgroundSource.slice(healFnIdx9C9, backgroundSource.indexOf('// ----- 原子分子', healFnIdx9C9))
+    : '';
+  assertPass(healFnIdx9C9 > 0
+      && healBody9C9.includes("schedule.smartState !== 'on'")
+      && healBody9C9.includes('Number(schedule.smartPlannedOnAt) > 0')
+      && healBody9C9.includes('Number(schedule.pageTimerTargetAt) > now')
+      && healBody9C9.includes('triggerAt >= currentBoundaryAt + cycleMs')
+      && healBody9C9.includes('lateWakeAnchorAt >= currentBoundaryAt + cycleMs')
+      && healBody9C9.includes("chrome.alarms.create('ac-smart', { when: currentBoundaryAt })")
+      && healBody9C9.includes('smart-on-missed-node')
+      && backgroundSource.includes('healSmartMissedOnNode().catch'),
+    '9C-9: 看门狗漏节点补开——等开机 + 无保险丝/补开/重试 + 驱动闹钟锚在更晚边界时，重布 ac-smart 到刚过去的半点走迟到补开，绝不直接点击或写页；补开锚点无跑道（槽位耗尽）时静默放行（soak 15:30 开机节点被静默顺延 30min 回归钉）');
   assertPass(countOccurrences(ensureBody, 'clickElementOnceInPageWorld(sw)') === 1,
     '9D: ensureACState 每轮只有一个 AC 开关点击调用点');
   assertPass(countOccurrences(pageConfirmSource, 'element.click();') === 1,

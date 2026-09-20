@@ -252,7 +252,9 @@ export function runStabilityRulesCases(assertPass) {
       smartMode: { enabled: true, sensitivity: 5 },
       onMinutes: 23,
       offMinutes: 7,
-      smartNextTriggerAt: at(12, 30),
+      // 健康几何：ON 窗口锚在槽内 B+(30−on)=12:07（2026-09-20 漏节点规则引入后钉死：
+      // 「等开机而触发锚在下一半点」= 节点被顺延的病理指纹，不再是合法健康态）。
+      smartNextTriggerAt: at(12, 7),
       smartState: 'on',
       pwmState: 'on'
     };
@@ -261,7 +263,7 @@ export function runStabilityRulesCases(assertPass) {
       wallClockMinutes: minutesOf(12),
       schedule: baseSchedule(smartBase),
       alarms: [
-        { name: 'ac-smart', scheduledTime: at(12, 30), periodInMinutes: null },
+        { name: 'ac-smart', scheduledTime: at(12, 7), periodInMinutes: null },
         { name: 'ac-smart-weather', scheduledTime: at(12, 25), periodInMinutes: null },
         { name: 'ac-watchdog', scheduledTime: at(12, 5), periodInMinutes: 5 },
         { name: 'ac-badge-tick', scheduledTime: at(12, 1) }
@@ -290,6 +292,75 @@ export function runStabilityRulesCases(assertPass) {
 
     const badEquivalent = evaluate(snapshot({ schedule: baseSchedule({ ...smartBase, smartEquivalentOn: { value: 45, updatedAtMs: now, samples: 3 } }) }));
     assertPass(hasCode(badEquivalent, 'smart-equivalent-on-invalid', 'warn'), 'I7: 等效 on 越界 → warn');
+
+    // I8：开机半点被静默顺延（2026-09-20 soak 15:30 现场家族）——等开机（smartState='on'）
+    //     + 无保险丝（AC 关）+ 无补开在飞 + 无重试 + 驱动锚在下一半点 → error；
+    //     周期内正常顺延（T 在槽内）、补开锚点无跑道、整周期关（on=0）、重试在飞都不报。
+    const missedNodeBase = {
+      ...smartBase,
+      onMinutes: 25,
+      offMinutes: 5,
+      smartState: 'on',
+      smartNextTriggerAt: at(13, 0),
+      smartPlannedOnAt: 0,
+      pageTimerTargetAt: 0,
+      smartRetryScheduledAt: 0
+    };
+    const missedNodeAlarms = [
+      { name: 'ac-smart', scheduledTime: at(13, 0), periodInMinutes: null },
+      { name: 'ac-smart-weather', scheduledTime: at(12, 55), periodInMinutes: null },
+      { name: 'ac-watchdog', scheduledTime: at(12, 50), periodInMinutes: 5 },
+      { name: 'ac-badge-tick', scheduledTime: at(12, 51) }
+    ];
+    const slotMissed = evaluate(normalizeSnapshot({
+      at: at(12, 51),
+      wallClockMinutes: minutesOf(12, 51),
+      schedule: baseSchedule(missedNodeBase),
+      alarms: missedNodeAlarms
+    }, { now: at(12, 51) }), null, { now: at(12, 51) });
+    assertPass(hasCode(slotMissed, 'smart-on-missed-node', 'error'),
+      'I8: 12:51 仍在等开机但触发锚在 13:00（下一半点）→ error smart-on-missed-node（15:30 现场指纹）');
+
+    const inSlotDefer = evaluate(normalizeSnapshot({
+      at: at(12, 33),
+      wallClockMinutes: minutesOf(12, 33),
+      schedule: baseSchedule({ ...missedNodeBase, smartNextTriggerAt: at(12, 35) }),
+      alarms: [
+        { name: 'ac-smart', scheduledTime: at(12, 35), periodInMinutes: null },
+        { name: 'ac-smart-weather', scheduledTime: at(12, 25), periodInMinutes: null },
+        { name: 'ac-watchdog', scheduledTime: at(12, 30), periodInMinutes: 5 },
+        { name: 'ac-badge-tick', scheduledTime: at(12, 33) }
+      ]
+    }, { now: at(12, 33) }), null, { now: at(12, 33) });
+    assertPass(!hasCode(inSlotDefer, 'smart-on-missed-node'),
+      'I8: 触发锚在本槽内（12:35 开机）→ 不报');
+
+    const runwayExhausted = evaluate(normalizeSnapshot({
+      at: at(12, 59),
+      wallClockMinutes: minutesOf(12, 59),
+      schedule: baseSchedule(missedNodeBase),
+      alarms: missedNodeAlarms
+    }, { now: at(12, 59) }), null, { now: at(12, 59) });
+    assertPass(!hasCode(runwayExhausted, 'smart-on-missed-node'),
+      'I8: 补开锚点已无跑道（12:59 才发现）→ 不报（顺延下一半点本就正确）');
+
+    const wholeCycleOff = evaluate(normalizeSnapshot({
+      at: at(12, 51),
+      wallClockMinutes: minutesOf(12, 51),
+      schedule: baseSchedule({ ...missedNodeBase, onMinutes: 0, offMinutes: 30 }),
+      alarms: missedNodeAlarms
+    }, { now: at(12, 51) }), null, { now: at(12, 51) });
+    assertPass(!hasCode(wholeCycleOff, 'smart-on-missed-node'),
+      'I8: on=0 整周期关是合法决策 → 不报');
+
+    const retryInFlight = evaluate(normalizeSnapshot({
+      at: at(12, 51),
+      wallClockMinutes: minutesOf(12, 51),
+      schedule: baseSchedule({ ...missedNodeBase, smartRetryScheduledAt: at(12, 55) }),
+      alarms: missedNodeAlarms
+    }, { now: at(12, 51) }), null, { now: at(12, 51) });
+    assertPass(!hasCode(retryInFlight, 'smart-on-missed-node'),
+      'I8: 重试闹钟在排 = 已有链路接管 → 不报');
   }
 
   // ---- H: 限时运行 ----

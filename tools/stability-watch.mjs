@@ -42,6 +42,8 @@ import {
   extensionIdOf,
   connectServiceWorker
 } from './cdp-min.mjs';
+import { decideRepair, decideAlert, renderAlertText } from './soak-repair.mjs';
+import { dispatchAlert } from './soak-alert.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_STORE = path.join(ROOT, '.test-tmp', 'stability');
@@ -303,9 +305,147 @@ async function runSample(options, { quiet = false } = {}) {
   return { ok: true, record };
 }
 
+// ---- 台架自动监管（--repair + 告警）----
+// 决策在 tools/soak-repair.mjs（纯引擎，夹具 test/soak-repair-cases.mjs）；
+// 本节是 CDP 执行胶水与告警分发。安全边界：修复只碰「扩展基础设施」（SW 唤醒、
+// sync 通道重布闹钟、刷新 UST 页、重载扩展），绝不代扩展点击空调——开关动作
+// 永远由扩展按自己的计划执行。
+
+const REARM_SNIPPET = `(async () => {
+  const keys = await chrome.storage.local.get('ac_schedule');
+  const s = keys.ac_schedule || {};
+  const payload = {
+    enabled: !!s.enabled,
+    onMinutes: s.onMinutes,
+    offMinutes: s.offMinutes,
+    activeHours: s.activeHours || { enabled: false, start: '08:00', end: '23:00' },
+    smartMode: s.smartMode || { enabled: false, sensitivity: 5 },
+    syncedAt: Date.now() + 60000
+  };
+  await chrome.storage.sync.set({ ac_schedule_sync: payload });
+  return { ok: true, enabled: payload.enabled };
+})()`;
+
+function resolvePort(options) {
+  const explicit = options.port ? Number(options.port) : null;
+  const discovered = explicit ? null : readDevToolsPort();
+  return explicit || discovered?.port || 9222;
+}
+
+async function executeRepairRung(rung, options) {
+  try {
+    const port = resolvePort(options);
+    const targets = await listTargets(port);
+    if (rung === 'page-refresh') {
+      const needle = String(options['page-url'] || 'w5.ab.ust.hk');
+      const page = (targets || []).find(t => t.type === 'page' && String(t.url || '').includes(needle));
+      if (!page) return { outcome: 'failed', detail: `未找到含 ${needle} 的页面标签` };
+      const session = await connectServiceWorker(page, {});
+      try {
+        await session.evaluate("setTimeout(() => location.reload(), 0); 'reload-scheduled'");
+      } finally {
+        session.close();
+      }
+      return { outcome: 'ok', detail: `页面已刷新（${String(page.url).slice(0, 80)}）` };
+    }
+    if (rung === 'extension-reload') {
+      const workers = filterServiceWorkers(targets, options['extension-id'] || null);
+      const extensionId = options['extension-id'] || extensionIdOf(workers[0] || {});
+      const extPage = (targets || []).find(t => t.type === 'page'
+        && /^(edge|chrome):\/\/extensions/.test(String(t.url || '')));
+      if (!extPage) return { outcome: 'failed', detail: '扩展管理页未打开（无法经 WebUI 触发重载）' };
+      if (!extensionId) return { outcome: 'failed', detail: '无法确定扩展 ID' };
+      const session = await connectServiceWorker(extPage, {});
+      try {
+        await session.evaluate(`chrome.developerPrivate.reload('${extensionId}', { failQuietly: false }); 'reload-requested'`);
+      } finally {
+        session.close();
+      }
+      return { outcome: 'ok', detail: `扩展重载已请求（${extensionId}）` };
+    }
+    // sw-wake / rearm-config：都需要 SW 在线
+    const workers = filterServiceWorkers(targets, options['extension-id'] || null);
+    if (workers.length === 0) return { outcome: 'failed', detail: 'SW 目标不存在（SW 已死或扩展被停用）' };
+    const session = await connectServiceWorker(workers[0], {});
+    try {
+      if (rung === 'sw-wake') {
+        await session.evaluate('1');
+        return { outcome: 'ok', detail: 'SW 已唤醒（探针连通）' };
+      }
+      if (rung === 'rearm-config') {
+        const value = await session.evaluate(REARM_SNIPPET);
+        return { outcome: 'ok', detail: `sync 通道重布完成（enabled=${value?.enabled}）` };
+      }
+      return { outcome: 'failed', detail: `未知修复级别：${rung}` };
+    } finally {
+      session.close();
+    }
+  } catch (error) {
+    return { outcome: 'failed', detail: error?.message || String(error) };
+  }
+}
+
+function repairPolicyFromOptions(options) {
+  return {
+    graceMs: options['repair-grace'] ? Number(options['repair-grace']) * 1000 : undefined,
+    cooldownMs: options['repair-cooldown'] ? Number(options['repair-cooldown']) * 1000 : undefined,
+    maxPerHour: options['repair-max-per-hour'] ? Number(options['repair-max-per-hour']) : undefined
+  };
+}
+
+// 每轮采样后的监管步：修复决策（--repair）+ 告警分发（默认开，--notify off 关）。
+async function superviseCycle(options, result, store, recentAlerts, now) {
+  const repairEnabled = !!options.repair;
+  const notifyEnabled = options.notify !== 'off';
+  if (!repairEnabled && !notifyEnabled) return;
+
+  const { records } = readRecords(store, 24 * 3600000, now);
+  const latestKind = result.ok ? 'sample' : 'collector-error';
+  const findings = result.ok ? (result.record?.findings || []) : [];
+
+  let decision = null;
+  if (repairEnabled) {
+    decision = decideRepair({ latestKind, findings, records, now, policy: repairPolicyFromOptions(options) });
+    if (decision.action === 'repair') {
+      console.log(`🔧 台架修复：${decision.code} → ${decision.rung}（${decision.reason}）`);
+      const outcome = await executeRepairRung(decision.rung, options);
+      appendRecord(store, {
+        kind: 'repair', at: now, source: 'cdp', action: 'repair',
+        rung: decision.rung, code: decision.code, severity: decision.severity,
+        reason: decision.reason, outcome: outcome.outcome, detail: outcome.detail
+      });
+      console.log(`   └ ${outcome.outcome === 'ok' ? '✅' : '⚠️'} ${outcome.detail}`);
+    } else if (decision.action === 'escalate') {
+      appendRecord(store, {
+        kind: 'repair', at: now, source: 'cdp', action: 'escalate',
+        code: decision.code, severity: decision.severity,
+        reason: decision.reason, outcome: 'escalated', detail: decision.reason
+      });
+      console.log(`🔔 升级：${decision.code} — ${decision.reason}`);
+    }
+  }
+
+  if (!notifyEnabled) return;
+  const alert = decideAlert({ decision, findings, latestKind, recentAlerts, now, policy: {
+    minIntervalMs: options['notify-min-interval'] ? Number(options['notify-min-interval']) * 1000 : undefined
+  } });
+  if (!alert.send) return;
+  const text = renderAlertText(alert.items, { now });
+  console.log(`📣 ${text}`);
+  const sinks = await dispatchAlert({ text, items: alert.items, decision, store, options, now });
+  for (const sink of sinks) {
+    console.log(`   ↳ [${sink.sink}] ${sink.ok ? '✓' : '✗'} ${sink.detail}`);
+  }
+  for (const item of alert.items) recentAlerts.push({ key: item.key, at: now });
+}
+
 async function runWatch(options) {
   const intervalSec = options.interval ? Number(options.interval) : 300;
   const maxSamples = options.samples ? Number(options.samples) : Infinity;
+  const durationMs = options.hours ? Number(options.hours) * 3600000 : Infinity;
+  const startedAt = Date.now();
+  const store = String(options.store || DEFAULT_STORE);
+  const recentAlerts = [];
   let done = 0;
   let stop = false;
   const stopSignal = () => { stop = true; };
@@ -316,11 +456,16 @@ async function runWatch(options) {
   while (!stop && done < maxSamples) {
     const result = await runSample(options, { quiet: false });
     done += 1;
+    await superviseCycle(options, result, store, recentAlerts, Date.now());
     if (options['stop-on-error'] && result.record?.findings?.some(item => item.severity === 'error')) {
       console.log('出现 error 级 finding，按 --stop-on-error 停止。');
       break;
     }
     if (done >= maxSamples || stop) break;
+    if (Number.isFinite(durationMs) && Date.now() - startedAt >= durationMs) {
+      console.log(`已达 --hours ${options.hours} 时长上限，收尾。`);
+      break;
+    }
     await new Promise(resolve => setTimeout(resolve, intervalSec * 1000));
   }
   console.log(`巡检结束：本次 ${done} 份快照。`);
@@ -391,6 +536,13 @@ function renderReport(summary) {
       lines.push(`  - ${formatTime(item.at)} ${item.error}`);
     }
   }
+  if (summary.repairs?.total > 0) {
+    lines.push('');
+    lines.push(`台架修复：共 ${summary.repairs.total} 次（成功 ${summary.repairs.ok} / 失败 ${summary.repairs.failed} / 升级 ${summary.repairs.escalated}）`
+      + (Object.keys(summary.repairs.byRung).length > 0
+        ? `：${Object.entries(summary.repairs.byRung).map(([rung, count]) => `${rung}×${count}`).join('，')}`
+        : ''));
+  }
   if (summary.latest) {
     lines.push('');
     lines.push(`最新快照 ${formatTime(summary.latest.at)}：`);
@@ -430,13 +582,21 @@ async function main() {
       '用法：node tools/stability-watch.mjs <sample|watch|report|self-test> [选项]',
       '',
       'sample  采一份快照并判定（默认 CDP；--source file --file <json> 走离线快照）',
-      'watch   持续巡检（--interval 秒，默认 300；--samples N；--stop-on-error）',
+      'watch   持续巡检（--interval 秒，默认 300；--samples N；--hours 小时上限；--stop-on-error）',
       'report  汇总报告（--hours 24；--format text|md|json；--release-gate）',
       'self-test  跑规则引擎夹具（不连浏览器）',
       '',
       '通用：--store <目录>（默认 .test-tmp/stability）--extension-id <32位ID>',
       '      --port <端口>（默认读 DevToolsActivePort，回退 9222）',
-      '      --warn-per-hour <n>（warn 突发阈值，默认 6）'
+      '      --warn-per-hour <n>（warn 突发阈值，默认 6）',
+      '',
+      '台架监管（watch 档）：',
+      '      --repair  自动修复：宽限等自愈 → sw-wake → rearm-config → page-refresh →',
+      '                extension-reload → 升级；冷却/熔断防风暴',
+      '        --repair-grace 秒（默认 1800）--repair-cooldown 秒（默认 900）',
+      '        --repair-max-per-hour（默认 3）--page-url <包含串>（默认 w5.ab.ust.hk）',
+      '      告警默认开（--notify off 关）：写 .test-tmp/stability/ALERT.md 收件箱（纯本地，',
+      '        不弹窗、不开 issue）；--notify-cmd 模板接 ntfy/Telegram 等 webhook（可选）'
     ].join('\n'));
     return;
   }

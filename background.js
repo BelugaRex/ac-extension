@@ -2937,6 +2937,12 @@ async function setupAlarms(startImmediately = false) {
       }
 
       if (!smartSetupIsCurrent()) return;
+      // 0.9.53 取证：闹钟缺失且 storage 无过期触发意图时的兜底重建是静默顺延的
+      // 嫌疑出口（2026-09-20 15:33 现场把 15:30 开机静默排到 16:00 且零证据）。
+      void appendDiagnosticLog('warn', 'smart-alarm-rebuild',
+        `ac-smart 缺失且无过期触发意图（stored=${existingEnd > 0 ? new Date(existingEnd).toLocaleTimeString() : '0（无）'}，`
+        + `smartState=${schedule.smartState}），按当前状态重建——若正处开机节点附近，`
+        + '需核对是否发生漏节点顺延');
       await repairSmartScheduleClock();
       console.log('[AC扩展] Smart 闹钟缺失，已按当前状态重建');
     }
@@ -3723,6 +3729,17 @@ async function runSmartStep(alarmContext = {}) {
         if (afterConfirmedOffPlan.kind === 'refuse') {
           await commitSmartAlarm(plan.nextTriggerAt, 'smart-on-boundary');
           return;
+        }
+        // 0.9.53 取证：confirmed-off 落穿支把补开顺延到更晚边界、且本轮没走迟到补开
+        // （arrivedBoundaryAt=0 的非闹钟调用方）时，与 defer/skip 出口同口径留痕——
+        // 2026-09-20 soak 16:00 现场曾由此静默滑到 16:30（诊断全绿但热窗整段跳过）。
+        if (arrivedBoundaryAt === 0 && boundaryAt > 0 && boundaryAt <= now + 1500
+            && afterConfirmedOffPlan.reason === 'next-smart-half-hour-boundary'
+            && afterConfirmedOffPlan.nextTriggerAt > boundaryAt) {
+          void appendDiagnosticLog('warn', 'smart-on-skipped',
+            `半点边界评估未补开：confirmed-off 落穿顺延（锚点 `
+            + `${new Date(boundaryAt).toLocaleTimeString()}，下一触发 `
+            + `${new Date(afterConfirmedOffPlan.nextTriggerAt).toLocaleTimeString()}）`);
         }
         alignSmartModeNextTrigger(
           afterConfirmedOffPlan,
@@ -5211,6 +5228,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         consolidateACTabs().catch(e => /* 不阻塞闹钟流程 */ {});
         // 0.9.38 补确认：ensure-on defer 后 AC 实际已开而保险丝缺失时，提前补写。
         healSmartOnMissingFuse().catch(e => /* 不阻塞闹钟流程 */ {});
+        // 0.9.53 漏节点补开：开机半点被静默跳过（SW 死后 init 顺延）时重布边界闹钟。
+        healSmartMissedOnNode().catch(e => /* 不阻塞闹钟流程 */ {});
       }
     } catch (e) {
       console.error('[AC扩展] 看门狗执行失败:', e);
@@ -5723,6 +5742,53 @@ async function healSmartOnMissingFuse() {
     'AC 实际运行中而页面保险丝缺失（ensure-on defer），已按计划补写至 '
     + new Date(schedule.pageTimerTargetAt).toLocaleTimeString()
   ));
+}
+
+// 0.9.53 看门狗漏节点补开：智能 ON 半点节点被静默跳过后的最后防线。
+// 现场锚定（2026-09-20 soak）：SW 死亡导致 ac-smart@15:30 闹钟丢失，init 重锚定
+// 与 confirmed-off 落穿支都只把开机顺延到下一半点（16:00→又滑到 16:30），两处
+// 均零取证，空调停机 ≥45min 才被人工发现。对策：看门狗每 5min 巡检「正在等开机
+// （smartState='on'）+ 无保险丝 + 无补开在飞 + 驱动闹钟锚在更晚边界」的指纹，
+// 命中即把 ac-smart 重布到刚过去的半点边界（过去时刻闹钟即刻触发 → runSmartStep
+// 迟到补开分支接管：plannedOnAt + on* 恰为下一半点、钳制最短停机）。补开语义
+// 全部复用既有机制，本函数只负责「发现 + 点火」，绝不直接点击或写页。
+async function healSmartMissedOnNode() {
+  if (!isAutomationAllowed()) return;
+  if (!schedule.smartMode?.enabled || schedule.smartState !== 'on') return;
+  const now = Date.now();
+  // 步骤级防竞争：智能步骤在飞或 2min 内刚收尾时本 tick 放行，避免补开点火与
+  // 在飞评估链的 revision 竞争；下个 tick（5min 后）仍病还会再触发。
+  if (smartStepRunning || now - lastSmartStepAt < 2 * 60000) return;
+  const onMinutes = Number(schedule.onMinutes);
+  if (!Number.isSafeInteger(onMinutes) || onMinutes <= 0
+      || onMinutes >= SMART_MODE.CYCLE_MINUTES) return;   // 30/0 连转由 runThrough 语义自管
+  // 无补开在飞（plannedOnAt）且无未来保险丝（fuse）——任一存在都说明已有链路接管。
+  if (Number(schedule.smartPlannedOnAt) > 0) return;
+  if (Number(schedule.pageTimerTargetAt) > now) return;
+  const liveTriggerAt = Number((await chrome.alarms.get('ac-smart'))?.scheduledTime) || 0;
+  const triggerAt = liveTriggerAt > 0
+    ? liveTriggerAt
+    : Number(schedule.smartNextTriggerAt) || 0;
+  if (!Number.isSafeInteger(triggerAt) || triggerAt <= now) return;
+  const currentBoundaryAt = smartHalfHourBoundaryAtOrBefore(now);
+  if (!Number.isSafeInteger(currentBoundaryAt) || currentBoundaryAt <= 0) return;
+  // 当前半点槽位的开机不是这枚闹钟的目标（它锚在更晚的边界）→ 本槽位被跳过。
+  const cycleMs = SMART_MODE.CYCLE_MINUTES * 60000;
+  if (triggerAt <= currentBoundaryAt || triggerAt >= currentBoundaryAt + cycleMs) return;
+  // 跑道检查：迟到补开锚点（B + (30−on)，钳 now+60s）必须仍落在本槽位内；
+  // 槽位已耗尽时顺延下一半点本就是正确行为，不点火也不取证。
+  const lateWakeAnchorAt = Math.max(
+    currentBoundaryAt + (SMART_MODE.CYCLE_MINUTES - onMinutes) * 60000,
+    now + 60000
+  );
+  if (lateWakeAnchorAt >= currentBoundaryAt + cycleMs) return;
+  void appendDiagnosticLog('warn', 'smart-on-missed-node', new Error(
+    `半点 ${new Date(currentBoundaryAt).toLocaleTimeString()} 的开机节点被跳过`
+    + `（下一触发 ${new Date(triggerAt).toLocaleTimeString()}），`
+    + `重布 ac-smart 到该边界走迟到补开，锚点约 `
+    + new Date(lateWakeAnchorAt).toLocaleTimeString()
+  ));
+  await chrome.alarms.create('ac-smart', { when: currentBoundaryAt });
 }
 
 // ----- 原子分子：后台隐藏精确 home 页的唯一创建与回收入口 -----
