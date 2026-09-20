@@ -16,6 +16,8 @@
 // 子命令：
 //   probe                      打印给 Chrome MCP evaluate_script 用的 SW 探针与用法
 //   record <file.json|->       把 MCP 探针输出录入账本（--source 默认 mcp）
+//   tick [file.json|->]        智能体侧一轮监管闭环：上账 → 修复决策 → MCP 片段
+//                              （--done <rung> --outcome ok|failed 回写执行结果）
 //   init [--at ms]             按模板生成锚定场景 + 打印启动核对清单
 //   phase [--scenario f]       当前应处阶段 + 照单执行项（含 MCP 注入片段）
 //   report [--scenario f]      跨阶段核对 + 覆盖矩阵 + 发布判据（退出码 0/1/3）
@@ -28,7 +30,15 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { SW_PROBE, DEFAULT_STORE, readRecords, recordSample } from './stability-watch.mjs';
+import {
+  SW_PROBE,
+  DEFAULT_STORE,
+  readRecords,
+  recordSample,
+  appendRecord,
+  REARM_SNIPPET
+} from './stability-watch.mjs';
+import { decideRepair, REPAIR_RUNGS } from './soak-repair.mjs';
 import {
   summarizeRecords,
   assessRelease,
@@ -205,8 +215,8 @@ function injectionSnippet(id) {
 }
 
 // ---- record ----
-async function runRecord(options) {
-  const input = String(options._[0] || '-');
+// 读入探针 JSON（文件或 stdin），容错 MCP 包装与二次序列化。
+function readProbeInput(input) {
   const text = input === '-'
     ? fs.readFileSync(0, 'utf8')
     : fs.readFileSync(path.resolve(input), 'utf8');
@@ -215,6 +225,11 @@ async function runRecord(options) {
   if (parsed && typeof parsed === 'object' && parsed.result && typeof parsed.result === 'object') {
     parsed = parsed.result;                                        // 容错：MCP 包装形状
   }
+  return parsed;
+}
+
+async function runRecord(options) {
+  const parsed = readProbeInput(String(options._[0] || '-'));
   const store = String(options.store || DEFAULT_STORE);
   const { record, evaluation } = recordSample(store, parsed, {
     now: options.at ? Number(options.at) : undefined,
@@ -230,6 +245,153 @@ async function runRecord(options) {
   }
   if (record.findings.length === 0) console.log('✅ 无异常');
   return record;
+}
+
+// ---- tick：智能体侧一轮 MCP 监管闭环 ----
+// 为何存在：watch --repair 的采样与修复胶水走 CDP 直连，而真机（用户日常 Chrome）
+// 不开远程调试 → 那条链路只剩 collector-error。真机唯一可达的采样通道是 Chrome MCP，
+// 而 MCP 只能由智能体调用。于是把「一轮监管」收敛成一条命令：
+//   MCP 探针 → tick（上账 → 与 watch 同源的 decideRepair 决策 → 打印 MCP 片段）
+//   → 智能体照片段执行 → tick --done <rung> --outcome ok|failed 回写闭环。
+// 决策语义与 watch --repair 完全一致（同一引擎、同一账本、同一阶梯），差别只在
+// 执行胶水的传输层：CDP → MCP。安全边界不变：只碰扩展基础设施，绝不代点空调。
+const REPAIR_MCP_PLAYBOOK = Object.freeze({
+  'sw-wake': {
+    target: 'service-worker',
+    snippet: "'1'",
+    note: '在扩展 SW 上下文 evaluate_script 任意表达式，唤醒休眠的 SW'
+  },
+  'rearm-config': {
+    target: 'service-worker',
+    snippet: REARM_SNIPPET,
+    note: 'sync 通道重布闹钟（enabled/onMinutes/offMinutes/activeHours/smartMode）'
+  },
+  'page-refresh': {
+    target: 'page',
+    snippet: "setTimeout(() => location.reload(), 0); 'reload-scheduled'",
+    note: '在 UST 页面 target 上 evaluate，刷新页面重建消息通道'
+  },
+  'extension-reload': {
+    target: 'extensions-page',
+    snippet: "chrome.developerPrivate.reload('<扩展ID>', { failQuietly: false }); 'reload-requested'",
+    note: '最后手段：需 chrome://extensions 标签页 target'
+  }
+});
+
+function repairPolicyFromOptions(options) {
+  return {
+    graceMs: options['repair-grace'] ? Number(options['repair-grace']) * 1000 : undefined,
+    cooldownMs: options['repair-cooldown'] ? Number(options['repair-cooldown']) * 1000 : undefined,
+    maxPerHour: options['repair-max-per-hour'] ? Number(options['repair-max-per-hour']) : undefined
+  };
+}
+
+// 最近一条尚未回写的修复决策（tick 落 repair-decision，--done 时配对成 repair）。
+// 纯函数形式供夹具覆盖；pendingDecision 只负责从账本读窗口。
+export function pendingDecisionFrom(records) {
+  const list = Array.isArray(records) ? records : [];
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const record = list[i];
+    if (record?.kind === 'repair') return null;
+    if (record?.kind === 'repair-decision') return record;
+  }
+  return null;
+}
+
+function pendingDecision(store, now) {
+  const { records } = readRecords(store, 24 * 3600000, now);
+  return pendingDecisionFrom(records);
+}
+
+async function runTick(options) {
+  const store = String(options.store || DEFAULT_STORE);
+  const now = Date.now();
+
+  // 1) 回写上一轮修复结果（闭环的另一半）。
+  if (options.done) {
+    const rung = String(options.done);
+    if (!REPAIR_RUNGS.includes(rung)) {
+      throw new Error(`未知修复级别：${rung}（应为 ${REPAIR_RUNGS.join(' / ')}）`);
+    }
+    const pending = pendingDecision(store, now);
+    const outcome = options.outcome === 'failed' ? 'failed' : 'ok';
+    const repairRecord = {
+      kind: 'repair',
+      at: options.at ? Number(options.at) : now,
+      source: 'mcp',
+      action: 'repair',
+      rung,
+      code: options.code ? String(options.code) : (pending?.code || 'unknown'),
+      severity: options.severity ? String(options.severity) : (pending?.severity || 'error'),
+      reason: options.reason ? String(options.reason) : (pending?.reason || '智能体经 Chrome MCP 执行'),
+      outcome,
+      detail: options.detail ? String(options.detail) : ''
+    };
+    appendRecord(store, repairRecord);
+    if (!options.json) {
+      const badge = outcome === 'ok' ? '✅' : '⚠️';
+      console.log(`回写修复：${rung} → ${badge} ${outcome}（${repairRecord.code}）${repairRecord.detail ? ` — ${repairRecord.detail}` : ''}`);
+    }
+  }
+
+  // 2) 采样上账：给了探针输入（文件或 '-'）就录这一轮。
+  let fresh = null;
+  if (options._[0]) fresh = await runRecord(options);
+
+  // 3) 决策：与 watch --repair 同一引擎、同一账本。
+  const { records } = readRecords(store, 24 * 3600000, now);
+  const latest = [...records].reverse()
+    .find(record => record?.kind === 'sample' || record?.kind === 'collector-error') || null;
+  const latestKind = latest?.kind === 'collector-error' ? 'collector-error' : 'sample';
+  const findings = Array.isArray(latest?.findings) ? latest.findings : [];
+  const decision = decideRepair({ latestKind, findings, records, now, policy: repairPolicyFromOptions(options) });
+
+  if (options.json) {
+    console.log(JSON.stringify({
+      tick: {
+        at: now,
+        store,
+        freshAt: fresh?.at || null,
+        latestKind,
+        latestAt: latest?.at || null,
+        decision,
+        playbook: decision.action === 'repair' ? REPAIR_MCP_PLAYBOOK[decision.rung] || null : null
+      }
+    }));
+    return;
+  }
+
+  console.log(`最新采样：${latest ? formatTime(latest.at) : '（账本无样本）'}（${latestKind}）`);
+  if (decision.action === 'wait') {
+    console.log('决策：等待 — 无开放发现，或仍在宽限/冷却期内（交给扩展自愈）。');
+    return;
+  }
+
+  appendRecord(store, {
+    kind: 'repair-decision',
+    at: now,
+    source: 'mcp',
+    action: decision.action,
+    code: decision.code,
+    severity: decision.severity,
+    rung: decision.rung || null,
+    reason: decision.reason
+  });
+
+  if (decision.action === 'escalate') {
+    console.log(`🔔 升级：${decision.code}（${decision.severity}）— ${decision.reason}`);
+    console.log('   阶梯已打满仍复发：停止自动修复，等人工介入（AI 侧同步报给作者）。');
+    return;
+  }
+
+  const play = REPAIR_MCP_PLAYBOOK[decision.rung];
+  console.log(`🔧 决策：修复 ${decision.code}（${decision.severity}）→ ${decision.rung}`);
+  console.log(`   依据：${decision.reason}`);
+  if (play) {
+    console.log(`   MCP 目标：${play.target} — ${play.note}`);
+    console.log(`   MCP 片段：${play.snippet}`);
+  }
+  console.log(`   回写：node tools/longrun-mcp.mjs tick --done ${decision.rung} --outcome ok --detail "<实况>"`);
 }
 
 // ---- init ----
@@ -520,7 +682,8 @@ export {
   phaseAt,
   crossCheck,
   injectionSnippet,
-  verifyDistBuild
+  verifyDistBuild,
+  REPAIR_MCP_PLAYBOOK
 };
 
 // ---- 入口 ----
@@ -531,10 +694,14 @@ async function main() {
 
   if (options.help || options.h || command === 'help') {
     console.log([
-      '用法：node tools/longrun-mcp.mjs <probe|record|init|phase|report> [选项]',
+      '用法：node tools/longrun-mcp.mjs <probe|record|tick|init|phase|report> [选项]',
       '',
       'probe                 打印 Chrome MCP 探针（在扩展 SW 上下文 evaluate_script）',
       'record <file.json|->  录入 MCP 探针输出到账本（--store/--at/--source）',
+      'tick [file.json|->]   一轮 MCP 监管闭环：上账 → 修复决策 → 打印 MCP 片段',
+      '      --done <rung> --outcome ok|failed --detail <文本>   回写上一轮修复结果',
+      '      --repair-grace 秒 / --repair-cooldown 秒 / --repair-max-per-hour N  同 watch',
+      '      --json           只输出机器可读决策 JSON',
       'init [--at ms]        模板 → 锚定场景 .test-tmp/longrun/scenario.json',
       'phase [--scenario f]  当前阶段执行单（含 MCP 注入片段）',
       'report [--hours N]    跨阶段核对 + 覆盖矩阵（--release-gate 出退出码）'
@@ -554,6 +721,9 @@ async function main() {
     case 'record':
       await runRecord(options);
       break;
+    case 'tick':
+      await runTick(options);
+      break;
     case 'init':
       runInit(options);
       break;
@@ -564,7 +734,7 @@ async function main() {
       await runReport(options);
       break;
     default:
-      console.error(`未知子命令：${command}（probe|record|init|phase|report）`);
+      console.error(`未知子命令：${command}（probe|record|tick|init|phase|report）`);
       process.exitCode = 1;
   }
 }

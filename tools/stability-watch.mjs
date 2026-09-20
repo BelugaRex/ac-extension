@@ -126,7 +126,8 @@ function storeFile(store, at) {
   return path.join(store, `samples-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.jsonl`);
 }
 
-function appendRecord(store, record) {
+// 导出：longrun-mcp 的 tick 走 MCP 侧执行胶水，但必须写同一本账本、用同一套记录语义。
+export function appendRecord(store, record) {
   ensureStore(store);
   fs.appendFileSync(storeFile(store, record.at), `${JSON.stringify(record)}\n`);
 }
@@ -311,7 +312,7 @@ async function runSample(options, { quiet = false } = {}) {
 // sync 通道重布闹钟、刷新 UST 页、重载扩展），绝不代扩展点击空调——开关动作
 // 永远由扩展按自己的计划执行。
 
-const REARM_SNIPPET = `(async () => {
+export const REARM_SNIPPET = `(async () => {
   const keys = await chrome.storage.local.get('ac_schedule');
   const s = keys.ac_schedule || {};
   const payload = {

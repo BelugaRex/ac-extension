@@ -4,10 +4,13 @@
 //   R  修复决策（宽限/阶梯/冷却/熔断/优先级/采集断流特例/升级）
 //   A  告警决策（error 馻发即喊、去重、warn 不喊、修复/升级随动作喊）
 //   Z  report 汇总的 repair 台账
-// 执行胶水（CDP 四级修复）与告警分发（soak-alert.mjs）属 IO 面，不在本夹具内。
+//   M  智能体侧 MCP 闭环（tick 的执行手册与待回写决策配对）
+// 执行胶水（CDP 四级修复 / MCP tick 片段）与告警分发（soak-alert.mjs）属 IO 面，
+// 不在本夹具内；M 组只铉决策与执行手册的结构契约。
 
-import { decideRepair, decideAlert, renderAlertText, streakStartForCode, COLLECTOR_CODE } from '../tools/soak-repair.mjs';
+import { decideRepair, decideAlert, renderAlertText, streakStartForCode, COLLECTOR_CODE, REPAIR_RUNGS } from '../tools/soak-repair.mjs';
 import { summarizeRecords } from '../tools/stability-rules.mjs';
+import { REPAIR_MCP_PLAYBOOK, pendingDecisionFrom } from '../tools/longrun-mcp.mjs';
 
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
@@ -236,5 +239,28 @@ export function runSoakRepairCases(assertPass) {
       && summary.repairs.escalated === 1, 'Z2: report repair 台账计数');
     assertPass(summary.repairs.byRung['sw-wake'] === 1 && summary.repairs.byRung['rearm-config'] === 1,
       'Z3: byRung 分级统计');
+  }
+
+  // ---- M 智能体侧 MCP 闭环（tick）----
+  {
+    // M1：执行手册覆盖整个修复阶梯（缺一级 = 决策出来后无手可执）
+    const missing = REPAIR_RUNGS.filter(rung => {
+      const play = REPAIR_MCP_PLAYBOOK[rung];
+      return !play || !play.target || !play.snippet || !play.note;
+    });
+    assertPass(missing.length === 0, `M1: MCP 执行手册覆盖全部阶梯（缺：${missing.join(',') || '无'}）`);
+
+    // M2：未回写的决策能被找到（--done 靠它补齐 code/severity，阶梯计数才不会错位）
+    const pending = pendingDecisionFrom([
+      sampleAt(now - 10 * MINUTE, []),
+      { kind: 'repair-decision', at: now - 5 * MINUTE, code: 'smart-on-missed-node', severity: 'error', rung: 'sw-wake' }
+    ]);
+    assertPass(pending?.code === 'smart-on-missed-node', 'M2: 待回写决策可定位');
+
+    // M3：决策已被 repair 回写后不再重复配对（防重复回写与阶梯错位）
+    assertPass(pendingDecisionFrom([
+      { kind: 'repair-decision', at: now - 5 * MINUTE, code: 'x', severity: 'error', rung: 'sw-wake' },
+      repairAt(now - 4 * MINUTE, 'x', 'sw-wake', 'ok')
+    ]) === null, 'M3: 已回写决策不再配对');
   }
 }

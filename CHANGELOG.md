@@ -4,6 +4,7 @@
 
 - 智能漏节点补开（现场：2026-09-20 soak 15:30 开机节点被静默顺延到 16:00，停机 30min，诊断零取证）：看门狗新增 `healSmartMissedOnNode`——每 5min 巡检「正在等开机（`smartState='on'`）+ 无保险丝 + 无补开在飞 + 无重试在排 + ac-smart 锚在更晚边界」的指纹，命中即把 ac-smart 重布到刚过去的半点边界（过去时刻闹钟即刻触发 → `runSmartStep` 迟到补开分支接管）；补开语义全复用既有机制，绝不直接点击或写页。台架侧（soak 即日生效，不等发版）：巡检规则 `smart-on-missed-node`（error）+ 修复决策按码短宽限（5min，周期级发现的连击会被边界自清打断，默认 30min 宽限等于永不修复）。
 - 回归钉 9C-9（主回归 897/897，新增规则夹具 I8×5 + 修复决策 R10×2）；架构 327、文档 71。夹具首跑即抓到规则代码 `MINUTE` 未定义——规则无夹具 = 死代码。
+- soak 自愈闭环补 MCP 执行面（无产品行为变化，台架即日生效）：CDP 直连在本机（浏览器在 Windows 侧、未开远程调试）只剩 collector-error，真机唯一可达的采样通道是 Chrome MCP，而 MCP 只能由智能体调用——`longrun-mcp tick` 把「一轮监管」收敛成一条命令：探针上账 → 与 `watch --repair` 同源的 `decideRepair` 决策 → 打印该级别的 MCP 片段（`sw-wake` / `rearm-config`[复用 `REARM_SNIPPET`] / `page-refresh` / `extension-reload`），执行后 `tick --done <rung> --outcome ok|failed` 回写进同一本账本（决策落 `repair-decision`，由 `pendingDecisionFrom` 与 repair 行配对、自动补齐 code/severity，保证阶梯计数不错位）。安全边界不变：只碰扩展基础设施，绝不代点空调。哨兵接手指引同步补全该闭环。回归 900/900（M 组 3 条：手册覆盖全阶梯 / 待回写决策可定位 / 已回写不重复配对）；架构 327、文档 71。
 
 ## 0.9.52
 

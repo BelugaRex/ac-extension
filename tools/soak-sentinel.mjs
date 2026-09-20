@@ -66,7 +66,10 @@ function printStatus(event) {
     `事件: ${event}`,
     `看护时长: ${((Date.now() - startTime) / 3600000).toFixed(1)}h（自 ${new Date(startTime).toLocaleString('zh-CN', { hour12: false })} 起）`,
     `账本目录: ${store}`,
-    '接手指引: 读 ALERT.md 新增段 → node tools/stability-watch.mjs report --hours 48'
+    '接手指引: 读 ALERT.md 新增段 → node tools/stability-watch.mjs report --hours 48',
+    'MCP 闭环: node tools/longrun-mcp.mjs probe → MCP evaluate_script(sw-N) →',
+    '          node tools/longrun-mcp.mjs tick <probe.json> → 照片段执行',
+    '          → tick --done <rung> --outcome ok|failed 回写 → 重新挂哨兵'
   ];
   console.log(lines.join('\n'));
 }
