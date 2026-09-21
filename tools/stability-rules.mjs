@@ -46,6 +46,7 @@ const ALARM_TRIGGER_SYNC_TOLERANCE_MS = 90_000;   // 与 pageTimerProof 新鲜 g
 const TRIGGER_OVERDUE_MS = 5 * 60_000;            // 看门狗 5min 粒度：超过它还没修就是病
 const PAGE_TIMER_STALE_GRACE_MS = 5 * 60_000;     // 保险丝目标过期宽限（刚跨相位/刚点火都允许）
 const RETRY_ORPHAN_GRACE_MS = 5 * 60_000;         // 重试闹钟超时未执行的宽限
+const STEP_IN_FLIGHT_GRACE_MS = 6 * 60_000;       // 步骤在飞宽限：闹钟已触发、步骤执行中（无闹钟属正常），实测页面交互链可达 ~4min（2026-09-21 11:10:08 触发 → 11:14:12 提交）
 const WARN_BURST_PER_HOUR = 6;                    // 同一 warn 码每小时超过此次数算突发
 const MIN_BURST_WINDOW_MS = 60_000;               // 防两份快照贴太近时比率爆炸
 const SMART_SENTINEL_ON = 30;                     // 30/30 哨兵（语义 = 本轮不运行）
@@ -297,9 +298,17 @@ export function evaluateSample(rawSnapshot, previous = null, options = {}) {
     if (!liveDriver && !liveOther) {
       if (activity.insideWindow) {
         if (triggerAt > 0 && triggerAt <= now) {
-          findings.push(finding('error', 'platform', 'zero-alarm-structure',
-            `已启用且无任何驱动闹钟，触发时刻已过去 ${Math.round((now - triggerAt) / 1000)}s：`
-            + '没有闹钟会来点火（0.8.15 病历类：计划在但结构死）'));
+          const overdueMs = now - triggerAt;
+          if (overdueMs <= STEP_IN_FLIGHT_GRACE_MS) {
+            findings.push(finding('warn', 'platform', 'automation-alarm-missing',
+              `已启用、时段内、触发时刻过去 ${Math.round(overdueMs / 1000)}s 且 ${driverAlarm} 缺失：`
+              + '多为步骤在飞（闹钟已触发、执行中——实测页面交互链可达 ~4min）或创建竞态；'
+              + '超过在飞宽限仍无闹钟才是结构死'));
+          } else {
+            findings.push(finding('error', 'platform', 'zero-alarm-structure',
+              `已启用且无任何驱动闹钟，触发时刻已过去 ${Math.round(overdueMs / 1000)}s：`
+              + '没有闹钟会来点火（0.8.15 病历类：计划在但结构死）'));
+          }
         } else if (triggerAt > now) {
           findings.push(finding('warn', 'platform', 'automation-alarm-missing',
             `已启用、时段内、触发时刻在未来 ${Math.round((triggerAt - now) / 1000)}s，但 ${driverAlarm} 缺失：`

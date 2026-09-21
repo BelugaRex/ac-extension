@@ -169,6 +169,13 @@ export function runStabilityRulesCases(assertPass) {
     }));
     assertPass(hasCode(zeroAlarm, 'zero-alarm-structure', 'error'), 'P2: 已启用+无闹钟+触发已过去 → error（0.8.15 病历类）');
 
+    const inFlight = evaluate(snapshot({
+      alarms: [{ name: 'ac-watchdog', scheduledTime: at(12, 5), periodInMinutes: 5 }, { name: 'ac-badge-tick', scheduledTime: at(12, 1) }],
+      schedule: baseSchedule({ nextTriggerAt: at(11, 57) })   // 过去 3min：步骤在飞窗内（实测链 ~4min）
+    }));
+    assertPass(hasCode(inFlight, 'automation-alarm-missing', 'warn') && !hasCode(inFlight, 'zero-alarm-structure'),
+      'P2: 触发过去 ≤6min 且无闹钟 → warn（步骤在飞：11:10 触发→11:14 提交实证，不判结构死）');
+
     const futureMissing = evaluate(snapshot({
       alarms: [{ name: 'ac-watchdog', scheduledTime: at(12, 5), periodInMinutes: 5 }, { name: 'ac-badge-tick', scheduledTime: at(12, 1) }]
     }));
