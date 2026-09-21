@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.57
+
+- **修复 `dropdowns=1` 偶发写入失败的根本原因（48h 连续实测定位，非猜测）**：在真实 UST 页面直接实测取证（只开/关 picker、不写值），发现该页 rc-picker 关闭下拉层时**只挂进入/离开动画类，永不回落到 `ant-picker-dropdown-hidden`**——Escape 关闭后 2.2s className 仍停在 `ant-slide-up-leave ant-slide-up-leave-active ant-slide-up`（动画结束回调不触发；同页初始未经开关的态确实带 `-hidden`）。`findVisiblePickerDropdowns()` 此前只认 `-hidden`，于是把「已请求关闭、正在离开」的层**永久判为可见**：写入前清理关不掉 → 确认稳定窗必然超时 → 已成功落页的写入被误杀成 `confirm-stable` 失败，白顺延一个开机槽位（现场单次停机最长 52 分钟）。判据改为：带 `ant-*-leave(-start|-active)` 的层视为「正在关闭」不计入可见；`ant-*-enter*`（正在进入）优先，避免 React 复用节点重开时残留 leave 类被误判。这是 0.9.54（Escape 收尾）、0.9.55（覆盖扩面）、0.9.56（补判别信号）之后的真正根因。
+- 补齐 0.9.56 引入的**诊断管道断裂**（自身缺陷）：`armPowerOffTimerEnsuringOn` 的失败映射与 PWM/智能两个调用点只透传 `visibleDropdownCount`，新加的 `visibleDropdownDetail`/`ariaExpanded`/`dropdownPrevCount`/`dropdownNewCount` 在后台被整段丢弃 → 01:31 现场日志里 `prevVisible=0/newVisible=0` 全是 `|| 0` 兜底出来的假值、`dropdownDetail` 根本没打印。现两处调用点各补 4 个字段。
+- 新增回归：11J-6E（脚手架支持真实收敛态 `closedDropdownClassName`，断言 leave 态仍判为已关闭并完成稳定确认）、11J-6F（源码钉住 leave/enter 判据与后台 4 字段透传）。**已做反向验证**：摘掉产品修复 → 11J-6E/6F 如期失败（912/914）；还原 → 914/914。
+
 ## 0.9.56
 
 - 修复 0.9.55 引入的取证缺口（自身缺陷，无产品行为变化）：`visibleDropdownDetail` 在失败对象**构造时**才查询 DOM，而那一刻下拉层往往已经关闭 → 取到空串；现场三次 `dropdowns=1` 复现（22:00:19 / 00:16 / 00:51）的诊断里因此全都**没有**指纹。现改为传「失败瞬间观察到的层列表」（`describePickerDropdowns(result?.visibleDropdowns)`），并补三个判别信号：`prevVisible`（可见层中本轮开始前就已存在的个数——>0 = 上次遗留层，=0 = 本次新开层）、`newVisible`（本次新开的个数）与 `aria-expanded`（确认条件里 `ariaExpanded !== 'true'` 是独立分支，此前无从判断它是否才是真正卡点）。后台白名单同步加 `ariaExpanded: 16` / `dropdownPrevCount` / `dropdownNewCount`，证据串输出 `prevVisible=` / `newVisible=` / `aria-expanded=`。

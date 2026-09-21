@@ -1584,13 +1584,30 @@ function findPowerOffTimerControlState() {
   };
 }
 
+// 现场（2026-09-22 01:31 PWM 预布防 dropdowns=1 第 4 次复发）：在真实 UST 页面直接
+// 实测取证——rc-picker 关闭下拉层时只挂进入/离开动画类，**永不**回落到
+// `ant-picker-dropdown-hidden`。Escape 关闭后 2.2s 的 className 仍停在
+// `ant-slide-up-leave ant-slide-up-leave-active ant-slide-up`（该页 motion 的动画结束
+// 回调不触发，-hidden 永远不会被加上；同页初始（未经开关）态确实带 -hidden）。
+// 因此只认 `-hidden` 会把「已请求关闭、正在离开」的层永久判为可见：写入前清理关不掉、
+// 确认稳定窗必然超时，本来已成功落页的写入被误杀成 confirm-stable 失败，白顺延一个
+// 开机槽位（现场单次停机最长 52 分钟）。
+// 判据修正：带 `-leave`/`-leave-start`/`-leave-active` 的层属于「正在关闭」，不计入可见；
+// 但 `-enter*`（正在进入）优先——React 复用同一节点重开时可能残留 leave 类。
+const PICKER_DROPDOWN_ENTERING_CLASS_RE =
+  /(?:^|\s)ant-[\w-]*-enter(?:-prepare|-start|-active)?(?=\s|$)/;
+const PICKER_DROPDOWN_LEAVING_CLASS_RE =
+  /(?:^|\s)ant-[\w-]*-leave(?:-start|-active)?(?=\s|$)/;
+
 function findVisiblePickerDropdowns() {
   return Array.from(document.querySelectorAll('.ant-picker-dropdown')).filter((dropdown) => {
     const cls = String(dropdown.className || '');
     const style = String(dropdown.getAttribute?.('style') || '');
+    const entering = PICKER_DROPDOWN_ENTERING_CLASS_RE.test(cls);
     return !dropdown.hidden
       && dropdown.getAttribute?.('aria-hidden') !== 'true'
       && !cls.includes('ant-picker-dropdown-hidden')
+      && (entering || !PICKER_DROPDOWN_LEAVING_CLASS_RE.test(cls))
       && !/display\s*:\s*none|visibility\s*:\s*hidden/i.test(style);
   });
 }

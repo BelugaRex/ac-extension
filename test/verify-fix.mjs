@@ -5299,9 +5299,16 @@ return { reapplySmartSensitivityNow };`
                   : expectedValue
             );
           }
-          dropdown.hidden = true;
-          dropdown.className = 'ant-picker-dropdown ant-picker-dropdown-hidden';
-          dropdown.setAttribute('aria-hidden', 'true');
+          // 现场（2026-09-22 01:31）：真实页面 OK 提交后下拉层并未落回 -hidden，而是永久停在
+          // `ant-slide-up-leave ant-slide-up-leave-active`（该页 motion 动画结束回调不触发）。
+          // 默认仍按理想收敛态 -hidden 建模；closedDropdownClassName 可切到真实收敛态取证。
+          const closedDropdownClassName = options.closedDropdownClassName
+            || 'ant-picker-dropdown ant-picker-dropdown-hidden';
+          const closedViaLeaveAnimation =
+            !String(closedDropdownClassName).includes('ant-picker-dropdown-hidden');
+          dropdown.hidden = !closedViaLeaveAnimation;
+          dropdown.className = closedDropdownClassName;
+          dropdown.setAttribute('aria-hidden', closedViaLeaveAnimation ? 'false' : 'true');
           liveInput.setAttribute('aria-expanded', 'false');
         }
       }));
@@ -5604,6 +5611,37 @@ return { reapplySmartSensitivityNow };`
       && backgroundSource.includes('dropdownDetail=${normalized.visibleDropdownDetail}')
       && backgroundSource.includes('newVisible=${normalized.dropdownNewCount || 0}'),
     '11J-6D: 下拉层关闭对 input 与每个可见 dropdown 各发一次 Escape；失败取证用「失败瞬间的层列表」并带类名指纹/prevVisible/newVisible/aria-expanded');
+
+  // 11J-6E: 真实页面关闭态是 leave 动画类而非 -hidden——必须仍判为已关闭（0.9.57）。
+  // 现场（2026-09-22 01:31 dropdowns=1 第 4 次复发）实测：该页 rc-picker 关闭后 className 永久停在
+  // `ant-slide-up-leave ant-slide-up-leave-active ant-slide-up`，`-hidden` 永不追加；只认 -hidden 会把
+  // 「已请求关闭」的层永久判为可见 → 写入前清理关不掉 → 确认稳定窗必然超时 → 已落页的成功写入被误杀。
+  const leaveClosedHarness11J = createPowerOffAfterHarness({
+    closedDropdownClassName:
+      'ant-picker-dropdown ant-slide-up-leave ant-slide-up-leave-active ant-slide-up'
+  });
+  const leaveClosedResult11J = await leaveClosedHarness11J.run();
+  const leaveClosedInput11J = leaveClosedHarness11J.getCurrentInput();
+  assertPass(leaveClosedResult11J.success === true
+      && leaveClosedHarness11J.state.okClickCount === 1
+      && leaveClosedInput11J.value === leaveClosedHarness11J.expectedValue
+      && leaveClosedInput11J.getAttribute('title') === leaveClosedHarness11J.expectedValue
+      && leaveClosedHarness11J.getVisibleDropdownCount() === 0
+      && leaveClosedHarness11J.getStableConfirmationMs() >= 500,
+    '11J-6E: OK 提交后下拉层只停在 leave 动画类（真实页面永不落 -hidden）时仍判为已关闭并完成稳定确认');
+
+  assertPass(contentSource.includes('PICKER_DROPDOWN_LEAVING_CLASS_RE')
+      && contentSource.includes('PICKER_DROPDOWN_ENTERING_CLASS_RE')
+      && contentSource.includes('(entering || !PICKER_DROPDOWN_LEAVING_CLASS_RE.test(cls))')
+      && backgroundSource.includes("pageTimerVisibleDropdownDetail: writeResult?.visibleDropdownDetail || ''")
+      && backgroundSource.includes('pageTimerAriaExpanded: writeResult?.ariaExpanded || \'\'')
+      && backgroundSource.includes('pageTimerDropdownPrevCount: writeResult?.dropdownPrevCount || 0')
+      && backgroundSource.includes('pageTimerDropdownNewCount: writeResult?.dropdownNewCount || 0')
+      && backgroundSource.includes('visibleDropdownDetail: armResult.pageTimerVisibleDropdownDetail')
+      && backgroundSource.includes('ariaExpanded: armResult.pageTimerAriaExpanded')
+      && backgroundSource.includes('dropdownPrevCount: armResult.pageTimerDropdownPrevCount')
+      && backgroundSource.includes('dropdownNewCount: armResult.pageTimerDropdownNewCount'),
+    '11J-6F: 关闭态判据把 leave 动画类视为「正在关闭」但进入类优先；后台两处透传必须带全 4 个取证字段（0.9.56 漏透传致 prevVisible/newVisible 恒为假 0）');
 
   // 11J-6B: UST 页面改版后 Power-off after 定位健壮性——前缀匹配 + placeholder 兜底。
   const powerOffLabelMatcherSource = extractSourceSection(

@@ -3465,7 +3465,11 @@ async function runSmartStep(alarmContext = {}) {
               expectedValue: armResult.pageTimerExpectedValue,
               observedValue: armResult.pageTimerObservedValue,
               observedTitle: armResult.pageTimerObservedTitle,
-              visibleDropdownCount: armResult.pageTimerVisibleDropdownCount
+              visibleDropdownCount: armResult.pageTimerVisibleDropdownCount,
+              visibleDropdownDetail: armResult.pageTimerVisibleDropdownDetail,
+              ariaExpanded: armResult.pageTimerAriaExpanded,
+              dropdownPrevCount: armResult.pageTimerDropdownPrevCount,
+              dropdownNewCount: armResult.pageTimerDropdownNewCount
             })}`;
             await commitSmartOnRetry(
               plan.boundaryAt,
@@ -3918,7 +3922,11 @@ async function runPwmStep() {
         expectedValue: armResult.pageTimerExpectedValue,
         observedValue: armResult.pageTimerObservedValue,
         observedTitle: armResult.pageTimerObservedTitle,
-        visibleDropdownCount: armResult.pageTimerVisibleDropdownCount
+        visibleDropdownCount: armResult.pageTimerVisibleDropdownCount,
+        visibleDropdownDetail: armResult.pageTimerVisibleDropdownDetail,
+        ariaExpanded: armResult.pageTimerAriaExpanded,
+        dropdownPrevCount: armResult.pageTimerDropdownPrevCount,
+        dropdownNewCount: armResult.pageTimerDropdownNewCount
       });
       const stage = String(armResult.pageTimerFailureStage || '');
       if (stage !== lastPwmPrearmLoggedStage) {
@@ -4922,6 +4930,13 @@ async function armPowerOffTimerEnsuringOn(
       pageTimerObservedValue: writeResult?.observedValue || '',
       pageTimerObservedTitle: writeResult?.observedTitle || '',
       pageTimerVisibleDropdownCount: writeResult?.visibleDropdownCount || 0,
+      // 0.9.57：0.9.56 在 content 侧加了层类名指纹/prevVisible/newVisible/aria-expanded，
+      // 但这两处后台透传漏了新字段 → formatPageTimerFailureEvidence 只能拿 `|| 0` 兜底，
+      // 01:31 现场日志里 prevVisible=0/newVisible=0 全是假值、dropdownDetail 直接没打印。
+      pageTimerVisibleDropdownDetail: writeResult?.visibleDropdownDetail || '',
+      pageTimerAriaExpanded: writeResult?.ariaExpanded || '',
+      pageTimerDropdownPrevCount: writeResult?.dropdownPrevCount || 0,
+      pageTimerDropdownNewCount: writeResult?.dropdownNewCount || 0,
       targetAt: Number(writeResult?.targetAt) || 0,
       automaticDeadlineExpired: writeResult?.automaticDeadlineExpired === true
     };

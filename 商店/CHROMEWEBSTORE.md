@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.56 |
+| 版本 | 0.9.57 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.56 更新说明
+## 0.9.57 更新说明
+
+### 中文
+
+修复循环模式开机写入偶发失败的根本原因（由 48 小时连续运行实测定位）。实测发现电源页面的时间选择器在面板关闭后，并不会把面板标记为“已隐藏”，而是永久停留在“正在离开”的过渡状态；扩展此前只把“已隐藏”视为关闭，于是已请求关闭的面板一直被当作仍然打开——写入虽然已经成功落页，却被判定为失败、开机被推迟到下一时段（现场单次停机最长 52 分钟）。现在“正在离开”的过渡状态也算作已关闭，正在进入的面板仍按打开处理；同时补齐失败诊断的字段传递（上一版新增的判据此前未送达报告）。
+
+### English
+
+Root-cause fix for the intermittent failure when arming the power-off timer in interval mode (pinned down by a 48-hour continuous run). Field testing showed that once the picker panel closes, the page component never marks it as “hidden” — it stays permanently in a “leaving” transition state. The extension only treated “hidden” as closed, so a panel that had already been asked to close kept counting as open: a write that had already landed was judged a failure and the power-on was deferred to the next slot (up to 52 minutes of downtime in the field). The “leaving” transition state now also counts as closed, while an entering panel still counts as open. Failure diagnostics are also fully wired through (the extra signals added in the previous version were not reaching the report).
+
+## Previous release notes
 
 ### 中文
 
@@ -526,12 +536,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.56.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.57.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.56.zip`。
+2. 上传 `releases/ac-ust-v0.9.57.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
