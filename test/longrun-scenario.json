@@ -4,72 +4,35 @@
   "anchorAt": null,
   "durationHours": 50,
   "sampleCadenceMinutes": 5,
-  "activeHours": { "enabled": true, "start": "08:00", "end": "23:00" },
+  "activeHours": { "enabled": true, "start": "00:00", "end": "23:59" },
   "extensionId": "hgojogokkdiepcepdpbfappklnamblgg",
   "requireDrivers": ["smart", "pwm"],
   "phases": [
     {
-      "id": "day1-smart",
-      "label": "Day1 白天：智能模式（天气驱动）",
+      "id": "smart-24h",
+      "label": "智能控制 24h（全天窗口，天气驱动）",
       "day": 1,
-      "clock": { "from": "08:00", "to": "23:00" },
+      "clock": { "from": "08:00", "to": "08:00" },
       "expect": {
         "driver": "smart",
         "alarms": ["ac-smart", "ac-watchdog", "ac-smart-weather", "ac-active-boundary"],
         "activity": ["smart", "activeHours"]
       },
-      "injections": ["active-hours-on"],
-      "notes": "启动即经 sync 通道启用限时运行（08:00–23:00）——边界闹钟应补布；现场配置灵敏度 10；观察天气轮询、smartEquivalentOn 学习（newer-wins）、off 安全计时、页读采纳与保险丝续期"
+      "injections": [],
+      "notes": "24h 连续智能控制（含夜间）：现场 activeHours 为全天 00:00–23:59（作者宿舍夜间舒适优先，23:00 不停机），智能模式已就位，故本阶段无启动注入。观察天气轮询、smartEquivalentOn 学习（newer-wins）、off 安全计时、页读采纳与保险丝续期、看门狗自愈（🔧）。现场灵敏度 10。"
     },
     {
-      "id": "night1",
-      "label": "Day1 深夜：限时运行边界",
-      "day": 1,
-      "clock": { "from": "23:00", "to": "08:00" },
-      "expect": {
-        "driver": "none",
-        "alarms": ["ac-watchdog", "ac-active-boundary"],
-        "activity": ["activeHours"]
-      },
-      "notes": "23:00 边界自动关机；时段外不得有 ac-pwm/ac-smart 闹钟，pwm/smart 状态应为 off；边界闹钟应已改指向次日 08:00"
-    },
-    {
-      "id": "day2-pwm",
-      "label": "Day2 白天：循环模式",
+      "id": "pwm-24h",
+      "label": "循环模式 24h（全天窗口）",
       "day": 2,
-      "clock": { "from": "08:00", "to": "23:00" },
+      "clock": { "from": "08:00", "to": "08:00" },
       "expect": {
         "driver": "pwm",
         "alarms": ["ac-pwm", "ac-watchdog", "ac-active-boundary"],
         "activity": ["pwm", "activeHours"]
       },
       "injections": ["mode-switch-to-pwm"],
-      "notes": "现场配置 19on/11off；观察相位翻转、保险丝续期、pwm-retry 路径"
-    },
-    {
-      "id": "night2-stress",
-      "label": "Day2 深夜：切回智能 + 压力注入",
-      "day": 2,
-      "clock": { "from": "23:00", "to": "08:00" },
-      "expect": {
-        "driver": "none",
-        "alarms": ["ac-watchdog", "ac-active-boundary"],
-        "activity": ["activeHours"]
-      },
-      "injections": ["mode-switch-to-smart", "sw-reload", "page-refresh", "stale-storage-write"],
-      "notes": "时段外注入：切回智能（次日 08:00 验证自动恢复）、SW 强制重启、页面刷新、陈旧 storage 写入"
-    },
-    {
-      "id": "day3-boot",
-      "label": "Day3 早晨：限时边界重开",
-      "day": 3,
-      "clock": { "from": "08:00", "to": "10:00" },
-      "expect": {
-        "driver": "smart",
-        "alarms": ["ac-smart", "ac-watchdog", "ac-smart-weather", "ac-active-boundary"],
-        "activity": ["smart", "activeHours"]
-      },
-      "notes": "经过整夜注入后，08:00 边界应自动重开为智能模式——两天 soak 的收尾验证点"
+      "notes": "24h 连续循环模式（含夜间）。阶段边界 Day2 08:00 经 sync 通道 mode-switch-to-pwm 切换（保留现场全天 activeHours 与 on/off 分钟数）——必须先切换后采样，避免边界过渡态记 driver-mismatch。观察相位翻转、保险丝续期、pwm-retry 路径、看门狗自愈。阶段中段（约 20:00 唤醒点）补一轮弹性注入：sw-reload + page-refresh + stale-storage-write（newer-wins 应拒绝陈旧学习态）。"
     }
   ]
 }
