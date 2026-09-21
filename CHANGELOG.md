@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.53-dev（源码已入，未构建未发布）
+## 0.9.53
 
 - 病历逐功能「设置情况」补全（作者现场反馈「病历没有覆盖所有功能，例如没有限时运行的设置情况」）：医生检查段此前只报当前生效的那一项——智能模式下 PWM 的 19/11 配置、智能灵敏度在检查段都不可见，限时运行只报开/关与时段值。现补四类行：① 循环定时配置（开/关分钟数，与当前生效模式无关）；② 智能灵敏度档位（0 最弱 ~ 10 最强）；③ 限时运行时段合法性——`start ≥ end` 或格式非法即后台安全暂停锁死，与「时段外正常暂停」分流提示（两者都表现为运行闹钟缺席，但根因与处置完全不同：前者需用户改设置，后者到点自动恢复）；④ 当前时刻是否落在时段内（合法窗口才显示）。判定口径不与后台 gating 分叉：弹窗侧 `parseActiveHoursWindow` 与后台 `parseHHMM`/`isWithinActiveHours` 同口径（`HH:mm` 同日白名单 `start < end`、半开区间 `[start, end)`），暂停态判定与病历检查段共用同一解析器，非法锁死不会被误报成正常。
 - 回归钉 5d-4~7：locale 中英文齐备、popup 打印配置值与合法性分流、解析器口径七例（合法/跨日/等值/24:00/缺格式）、暂停判定与病历共用同一解析器。
@@ -8,6 +8,9 @@
 - 智能漏节点补开（现场：2026-09-20 soak 15:30 开机节点被静默顺延到 16:00，停机 30min，诊断零取证）：看门狗新增 `healSmartMissedOnNode`——每 5min 巡检「正在等开机（`smartState='on'`）+ 无保险丝 + 无补开在飞 + 无重试在排 + ac-smart 锚在更晚边界」的指纹，命中即把 ac-smart 重布到刚过去的半点边界（过去时刻闹钟即刻触发 → `runSmartStep` 迟到补开分支接管）；补开语义全复用既有机制，绝不直接点击或写页。台架侧（soak 即日生效，不等发版）：巡检规则 `smart-on-missed-node`（error）+ 修复决策按码短宽限（5min，周期级发现的连击会被边界自清打断，默认 30min 宽限等于永不修复）。
 - 回归钉 9C-9（主回归 897/897，新增规则夹具 I8×5 + 修复决策 R10×2）；架构 327、文档 71。夹具首跑即抓到规则代码 `MINUTE` 未定义——规则无夹具 = 死代码。
 - soak 自愈闭环补 MCP 执行面（无产品行为变化，台架即日生效）：CDP 直连在本机（浏览器在 Windows 侧、未开远程调试）只剩 collector-error，真机唯一可达的采样通道是 Chrome MCP，而 MCP 只能由智能体调用——`longrun-mcp tick` 把「一轮监管」收敛成一条命令：探针上账 → 与 `watch --repair` 同源的 `decideRepair` 决策 → 打印该级别的 MCP 片段（`sw-wake` / `rearm-config`[复用 `REARM_SNIPPET`] / `page-refresh` / `extension-reload`），执行后 `tick --done <rung> --outcome ok|failed` 回写进同一本账本（决策落 `repair-decision`，由 `pendingDecisionFrom` 与 repair 行配对、自动补齐 code/severity，保证阶梯计数不错位）。安全边界不变：只碰扩展基础设施，绝不代点空调。哨兵接手指引同步补全该闭环。回归 900/900（M 组 3 条：手册覆盖全阶梯 / 待回写决策可定位 / 已回写不重复配对）；架构 327、文档 71。
+- 冻结记录：09-21 08:0x 完整档门禁 7/7（图标/架构 327/文档 71/构建/单测/Picker E2E 源码+dist 双跑 10/10），`build.sh` 重建 dist/（0.9.53）并打包 `releases/ac-ust-v0.9.53.zip`；releases/ 经 `tools/clean-releases.py --keep 3` 收敛；Chrome 侧扩展 reload 到 0.9.53 并经 MCP 探针验证（SW manifest version = 0.9.53、页面刷新后空调 ON、页面定时器 08:18 与 smart 在岗态一致）。版本 bump 0.9.53（PATCH）。
+- soak 窗口重锚（无产品行为变化，台架即日生效）：`longrun-mcp init` 于 08:02:32 重锚（dist 硬门禁通过、`expectedVersion` 钉 0.9.53），窗口一账本归档 `.test-tmp/stability/archive-w1-20260920-2109/`，哨兵重挂（0.5h 心跳 / 48h 上限 → 09-23 08:0x 收尾）。窗口一结论：Day1 四次 smart 半点流失全部自清；reload artifact（04:00 开机节点在 SW 重启窗口被静默跳过）于 04:30 边界自清、空调随后经 06:54 一次「成功弹窗超时 → toggle-state-first 兜底判成功」落 ON；watchdog 心跳自愈（🔧）与 bfcache toggle 警告均为预期噪声。** deliberate 偏离**：activeHours 保持全天 00:00–23:59（作者夜间宿舍舒适优先；23:00 暂停 / 08:00 重开的边界行为窗口一已覆盖，报告解读时不计违例）。
+- Picker E2E 断言加固（无产品行为变化）：键入重试会二次派发 `change` 重排夹具启用计时器，原「点击距最后一次 change ≥ enableDelay」在二次 change 竞态下误报（完整档首跑抓到一次）；改为直接测量护栏本义「OK 点击不得早于按钮首次启用」（`enabledAt` 首次启用时刻），对「点禁用按钮」回归的检出能力不变。三连跑 10/10 稳定。
 
 ## 0.9.52
 

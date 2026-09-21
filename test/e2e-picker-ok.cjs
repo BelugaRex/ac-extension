@@ -46,7 +46,7 @@ async function runCase(browser, options) {
       dropdown.removeAttribute('style');
       const button = dropdown.querySelector('.ant-picker-ok button');
       const inputSelector = '.timer-row .ant-picker input';
-      const state = { clicks: 0, cells: 0, enter: 0, drafts: [], submitted: '', changedAt: 0, clickedAt: 0 };
+      const state = { clicks: 0, cells: 0, enter: 0, drafts: [], submitted: '', changedAt: 0, clickedAt: 0, enabledAt: 0 };
       globalThis.__pickerTestState = state;
       globalThis.chrome = {
         i18n: { getUILanguage: () => 'zh_CN' },
@@ -85,7 +85,12 @@ async function runCase(browser, options) {
             installInput(replacement);
             live.replaceWith(replacement);
           }, 80);
-          if (options.enableDelay) setTimeout(() => { button.disabled = false; }, options.enableDelay);
+          if (options.enableDelay) setTimeout(() => {
+            button.disabled = false;
+            // 只记首次启用：键入重试可能二次派发 change 重排启用计时器，
+            // 护栏本义是「点击不得早于按钮首次可点」而非「距最后一次 change 的间隔」。
+            if (!state.enabledAt) state.enabledAt = Date.now();
+          }, options.enableDelay);
           if (options.overlap && !document.getElementById('overlap-layer')) {
             const overlap = dropdown.cloneNode(true);
             overlap.id = 'overlap-layer';
@@ -147,7 +152,8 @@ async function runCase(browser, options) {
       assert.equal(state.clicks, 1, '必须实际点击一次 OK');
       assert.equal(state.submitted, result.value, 'OK 保存的必须是刚键入的时刻');
       assert.equal(state.expanded, 'false', '保存后选择器必须关闭');
-      if (options.enableDelay) assert.ok(state.clickedAt - state.changedAt >= options.enableDelay);
+      if (options.enableDelay) assert.ok(state.enabledAt > 0 && state.clickedAt >= state.enabledAt,
+        `OK 点击早于按钮启用（clicked=${state.clickedAt} enabled=${state.enabledAt}）`);
     }
     console.log(`PASS ${options.name} (${elapsedMs}ms)`);
   } finally {

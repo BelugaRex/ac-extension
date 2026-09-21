@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.52 |
+| 版本 | 0.9.53 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.52 更新说明
+## 0.9.53 更新说明
+
+### 中文
+
+医生检查报告（病历）逐功能补全「设置情况」：循环定时的开/关分钟数与智能灵敏度档位现在无论当前处于哪种模式都会在检查段显示；限时运行除时段值外，新增时段合法性提示（开始必须早于结束——非法时段会明确说明自动控制已安全暂停，不会与时段外的正常暂停混淆）以及当前时刻是否在时段内。判定口径与后台一致，非法配置不会被误报为正常。可靠性修复：智能模式的开机半点若被静默跳过（如电脑唤醒后服务工作者补投递迟到），看门狗会在 5 分钟内把开机补上，不再等到下一个半点；热天不再因此丢失整段制冷窗口。
+
+### English
+
+The doctor's report (self-check) now covers every feature's configuration: interval timer on/off minutes and smart sensitivity are always shown regardless of the active mode; operating-hour limits now report window validity (start must precede end — an invalid window is explicitly reported as a safe pause, not confused with a normal out-of-hours pause) and whether the current time falls inside the window. Judgments share the same rules as the background, so a locked-out configuration is no longer misread as healthy. Reliability fix: when a smart-mode power-on boundary is silently skipped (e.g., after the computer wakes up), the watchdog now restores the missed power-on within 5 minutes instead of waiting for the next half-hour boundary.
+
+## Previous release notes
 
 ### 中文
 
@@ -486,12 +496,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.52.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.53.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.52.zip`。
+2. 上传 `releases/ac-ust-v0.9.53.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。
