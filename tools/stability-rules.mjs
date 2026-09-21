@@ -59,6 +59,7 @@ const STICKY_CODES = new Set([
   'automation-trigger-overdue',
   'pwm-fuse-missing',
   'pwm-fuse-expired',
+  'pwm-on-prearm-failed',
   'smart-fuse-missing',
   'smart-fuse-expired',
   'smart-duty-invalid',
@@ -536,6 +537,16 @@ function computeDiagnosticDelta(snapshot, previous, now, warnBurstPerHour) {
     const codes = [...new Set(newErrors.map(entry => entry.source))].join('、');
     findings.push(finding('error', 'platform', 'diagnostic-error',
       `窗口内新增 error 级诊断 ${newErrors.length} 条（${summary}）：codes=${codes}`));
+  }
+  // pwm 开机步预布防失败：保险丝写不进就绝不点开机（安全口径），本轮 on 槽位流失到
+  // 下一边界。smart 侧有等价 smart-on-missed-node（error，状态指纹确证自愈失败）；
+  // pwm 侧只有诊断痕迹，按「瞬态不得定罪」先 warn，连续出现由 escalateSticky 升级。
+  const prearmFailures = fresh.filter(entry => entry.source === 'pwm-prearm-failed');
+  if (prearmFailures.length > 0) {
+    const latest = new Date(Math.max(...prearmFailures.map(entry => Number(entry.timestamp) || 0))).toISOString();
+    findings.push(finding('warn', 'pwm', 'pwm-on-prearm-failed',
+      `循环模式开机步预布防失败 ${prearmFailures.length} 次（最近 ${latest}）：保险丝未确认故未点开机，`
+      + 'on 槽位顺延下一边界——单次按设计自愈，连续出现即开机链病'));
   }
   if (previousAt !== null) {
     const elapsedMs = Math.max(now - previousAt, MIN_BURST_WINDOW_MS);

@@ -477,6 +477,24 @@ export function runStabilityRulesCases(assertPass) {
 
     const quietDelta = evaluate(withHistory, { at: now - 5 * MINUTE, findings: [] });
     assertPass(!quietDelta.findings.some(item => item.code === 'diagnostic-error'), 'D4: 窗口内无新增诊断 → 静默');
+
+    const prearm = evaluate({
+      ...withHistory,
+      diagnosticLog: [
+        ...withHistory.diagnosticLog,
+        { timestamp: now - 4 * MINUTE, level: 'warn', source: 'pwm-prearm-failed', message: '输入框未接受时间 12:15' }
+      ]
+    }, { at: now - 5 * MINUTE, findings: [] });
+    assertPass(hasCode(prearm, 'pwm-on-prearm-failed', 'warn'), 'D5: pwm 开机步 prearm 失败入窗 → warn（on 槽位顺延）');
+
+    const prearmPersisted = evaluate({
+      ...withHistory,
+      diagnosticLog: [
+        ...withHistory.diagnosticLog,
+        { timestamp: now - 4 * MINUTE, level: 'warn', source: 'pwm-prearm-failed', message: 'again' }
+      ]
+    }, { at: now - 5 * MINUTE, findings: [{ code: 'pwm-on-prearm-failed', severity: 'warn', kind: 'state' }] });
+    assertPass(hasCode(prearmPersisted, 'pwm-on-prearm-failed', 'error'), 'D5: prearm 失败连续出现 → error（开机链病）');
   }
 
   // ---- R: 汇总与发布判据 ----
