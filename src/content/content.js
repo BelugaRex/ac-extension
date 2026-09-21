@@ -652,13 +652,21 @@ function getPowerOffTimerObservation(state = findPowerOffTimerControlState()) {
 }
 
 // 取证：失败瞬间可见下拉层的类名指纹。真实页面的 dropdown 无 id，仅凭
-// visibleDropdownCount 一个数字无法判断是哪一层没关掉（本次层 / 上次残留层），
-// 因此把类名串随失败诊断上报，供后续定位。
-function describeVisiblePickerDropdowns() {
-  return findVisiblePickerDropdowns()
-    .map(dropdown => String(dropdown.className || 'dropdown').trim().replace(/\s+/g, ' '))
+// visibleDropdownCount 一个数字无法判断是哪一层没关掉（本次层 / 上次残留层）。
+// 必须传入「失败瞬间观察到的层列表」——传 null 才会现查 DOM，而那时往往已经关掉，
+// 取到空串（0.9.55 首轮的取证缺口即此）。
+function describePickerDropdowns(dropdowns) {
+  const list = Array.isArray(dropdowns) ? dropdowns : findVisiblePickerDropdowns();
+  return list
+    .map(dropdown => String(dropdown?.className || 'dropdown').trim().replace(/\s+/g, ' '))
     .join(' | ')
     .slice(0, 200);
+}
+
+// 可见层中「本轮开始前就已存在」的个数：>0 说明是上次遗留层，=0 说明是本次新开的层。
+function countPickerDropdownsInSet(dropdowns, reference) {
+  if (!Array.isArray(dropdowns) || !(reference instanceof Set)) return 0;
+  return dropdowns.filter(dropdown => reference.has(dropdown)).length;
 }
 
 function createPowerOffTimerTypingFailure(failureStage, details = {}) {
@@ -674,7 +682,12 @@ function createPowerOffTimerTypingFailure(failureStage, details = {}) {
     ...(details.visibleDropdownCount === undefined
       ? {}
       : { visibleDropdownCount: details.visibleDropdownCount }),
-    visibleDropdownDetail: describeVisiblePickerDropdowns()
+    visibleDropdownDetail: details.visibleDropdownDetail === undefined
+      ? describePickerDropdowns(null)
+      : details.visibleDropdownDetail,
+    ...(details.ariaExpanded === undefined ? {} : { ariaExpanded: details.ariaExpanded }),
+    ...(details.dropdownPrevCount === undefined ? {} : { dropdownPrevCount: details.dropdownPrevCount }),
+    ...(details.dropdownNewCount === undefined ? {} : { dropdownNewCount: details.dropdownNewCount })
   };
 }
 
@@ -864,6 +877,13 @@ async function waitForConfirmedPowerOffTimerInput(
     observedValue: result?.rawValue ?? lastValue,
     observedTitle: result?.rawTitle ?? lastTitle,
     visibleDropdownCount: result?.visibleDropdowns?.length ?? lastVisibleDropdownCount,
+    // 取证用「失败瞬间观察到的层列表」，不要事后再查 DOM（那时可能已关，指纹为空）。
+    visibleDropdownDetail: describePickerDropdowns(result?.visibleDropdowns),
+    ariaExpanded: String((result?.input || (result?.state || lastState)?.control?.input)
+      ?.getAttribute?.('aria-expanded') || ''),
+    dropdownPrevCount: countPickerDropdownsInSet(result?.visibleDropdowns, visibleBefore),
+    dropdownNewCount: (result?.visibleDropdowns?.length ?? 0)
+      - countPickerDropdownsInSet(result?.visibleDropdowns, visibleBefore),
     inputReplacementCount: replacements,
     retryable: (result?.state || lastState).controlCount <= 1
   });

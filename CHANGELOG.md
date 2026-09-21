@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.56
+
+- 修复 0.9.55 引入的取证缺口（自身缺陷，无产品行为变化）：`visibleDropdownDetail` 在失败对象**构造时**才查询 DOM，而那一刻下拉层往往已经关闭 → 取到空串；现场三次 `dropdowns=1` 复现（22:00:19 / 00:16 / 00:51）的诊断里因此全都**没有**指纹。现改为传「失败瞬间观察到的层列表」（`describePickerDropdowns(result?.visibleDropdowns)`），并补三个判别信号：`prevVisible`（可见层中本轮开始前就已存在的个数——>0 = 上次遗留层，=0 = 本次新开层）、`newVisible`（本次新开的个数）与 `aria-expanded`（确认条件里 `ariaExpanded !== 'true'` 是独立分支，此前无从判断它是否才是真正卡点）。后台白名单同步加 `ariaExpanded: 16` / `dropdownPrevCount` / `dropdownNewCount`，证据串输出 `prevVisible=` / `newVisible=` / `aria-expanded=`。
+- 说明：`dropdowns=1` confirm-stable 竞态**尚未修复**（0.9.54 的 Escape 收尾、0.9.55 的覆盖扩面各试一次，均未消除）。本版只把现场判别信号补齐，使下一次复现能直接定位是哪一层、是否预先存在、`aria-expanded` 是否才是卡点；根因仍列 post-soak 头号排查项，期间靠 1 分钟重试链自愈（代价是开机槽位顺延、停机变长）。
+- 回归钉 11J-6D 更新为覆盖新信号。
+
 ## 0.9.55
 
 - 修复下拉层关闭只作用于「本次控件」的机制缺口（现场：2026-09-21 22:00 循环模式开机步仍以 `dropdowns=1` 收尾失败，即 0.9.54 修复② 上线后的首次实测复现）：真实页面的 `.ant-picker-dropdown` 没有 id、input 也没有 `aria-controls`/`aria-owns` 关联（无 id 下拉层），因此「本次打开的层」与「上次遗留的层」在 DOM 上无从分辨；只把 Escape 打在 input 上，只能请求关闭与 input 绑定的那一层，关不掉残留层，800ms 稳定窗照样等满超时、白白顺延开机槽位。现对 input 与每个可见 dropdown（含其 `.ant-picker-panel-container`）各发一次 Escape：本次层由 input 收到，残留层由它自己收到，同一次调用里一起请求关闭；真正关不掉的仍由既有超时路径判失败（「OK 未关闭选择器不得伪报成功」契约不变）。现场取证（只开/关 picker、不写值）：Escape 打在 input 上确实能关闭下拉层并加上 `ant-picker-dropdown-hidden`（可见层 1→0），证实方向正确、失败源于覆盖不全。

@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.55 |
+| 版本 | 0.9.56 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.55 更新说明
+## 0.9.56 更新说明
+
+### 中文
+
+改进偶发写入失败的诊断信息（不影响控制逻辑与界面行为）：当写入关机时间后确认面板迟迟未关闭时，医生检查报告现在会记录更多现场特征——可见面板的数量、其中是否有上一次遗留的面板、以及输入框的展开状态，便于进一步定位这个偶发问题。
+
+### English
+
+Better diagnostics for an occasional write failure (no control-logic or UI change): when the picker panel lingers after writing the power-off time, the self-check report now records more context — how many panels are visible, whether any of them is a leftover from a previous interaction, and the input's expanded state — to help pin down this intermittent issue.
+
+## Previous release notes
 
 ### 中文
 
@@ -516,12 +526,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.55.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.56.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.55.zip`。
+2. 上传 `releases/ac-ust-v0.9.56.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

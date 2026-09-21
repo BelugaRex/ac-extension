@@ -4350,13 +4350,16 @@ const PAGE_TIMER_FAILURE_STRING_LIMITS = Object.freeze({
   expectedValue: 16,
   observedValue: 16,
   observedTitle: 16,
-  visibleDropdownDetail: 200
+  visibleDropdownDetail: 200,
+  ariaExpanded: 16
 });
 const PAGE_TIMER_FAILURE_NUMBER_LIMITS = Object.freeze({
   attempt: 3,
   inputReplacementCount: 99,
   controlCount: 99,
   visibleDropdownCount: 99,
+  dropdownPrevCount: 99,
+  dropdownNewCount: 99,
   elapsedMs: 120000
 });
 
@@ -4400,9 +4403,14 @@ function normalizePageTimerFailure(failure, fallbackError = '') {
     if (normalized.observedTitle) evidence.push(`title=${normalized.observedTitle}`);
     if (normalized.visibleDropdownCount > 0) {
       evidence.push(`dropdowns=${normalized.visibleDropdownCount}`);
+      evidence.push(`prevVisible=${normalized.dropdownPrevCount || 0}`);
+      evidence.push(`newVisible=${normalized.dropdownNewCount || 0}`);
+      if (normalized.visibleDropdownDetail) {
+        evidence.push(`dropdownDetail=${normalized.visibleDropdownDetail}`);
+      }
     }
-    if (normalized.visibleDropdownCount > 0 && normalized.visibleDropdownDetail) {
-      evidence.push(`dropdownDetail=${normalized.visibleDropdownDetail}`);
+    if (normalized.ariaExpanded) {
+      evidence.push(`aria-expanded=${normalized.ariaExpanded}`);
     }
     return evidence.length
       ? `${normalized.error} [${evidence.join(', ')}]`
