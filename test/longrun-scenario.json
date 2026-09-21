@@ -9,22 +9,9 @@
   "requireDrivers": ["smart", "pwm"],
   "phases": [
     {
-      "id": "smart-24h",
-      "label": "智能控制 24h（全天窗口，天气驱动）",
-      "day": 1,
-      "clock": { "from": "08:00", "to": "08:00" },
-      "expect": {
-        "driver": "smart",
-        "alarms": ["ac-smart", "ac-watchdog", "ac-smart-weather", "ac-active-boundary"],
-        "activity": ["smart", "activeHours"]
-      },
-      "injections": [],
-      "notes": "24h 连续智能控制（含夜间）：现场 activeHours 为全天 00:00–23:59（作者宿舍夜间舒适优先，23:00 不停机），智能模式已就位，故本阶段无启动注入。观察天气轮询、smartEquivalentOn 学习（newer-wins）、off 安全计时、页读采纳与保险丝续期、看门狗自愈（🔧）。现场灵敏度 10。"
-    },
-    {
       "id": "pwm-24h",
       "label": "循环模式 24h（全天窗口）",
-      "day": 2,
+      "day": 1,
       "clock": { "from": "08:00", "to": "08:00" },
       "expect": {
         "driver": "pwm",
@@ -32,7 +19,20 @@
         "activity": ["pwm", "activeHours"]
       },
       "injections": ["mode-switch-to-pwm"],
-      "notes": "24h 连续循环模式（含夜间）。阶段边界 Day2 08:00 经 sync 通道 mode-switch-to-pwm 切换（保留现场全天 activeHours 与 on/off 分钟数）——必须先切换后采样，避免边界过渡态记 driver-mismatch。观察相位翻转、保险丝续期、pwm-retry 路径、看门狗自愈。阶段中段（约 20:00 唤醒点）补一轮弹性注入：sw-reload + page-refresh + stale-storage-write（newer-wins 应拒绝陈旧学习态）。"
+      "notes": "24h 连续循环模式（含夜间）。阶段边界经 sync 通道 mode-switch-to-pwm 切换（保留现场全天 activeHours 与 on/off 分钟数；作者已手动切换则跳过注入）——必须先切换后采样，避免边界过渡态记 driver-mismatch。现场 15on/15off（作者手动配置）；观察相位翻转、保险丝续期、pwm-retry 路径、看门狗自愈。阶段中段（约 20:00 唤醒点）补一轮弹性注入：sw-reload + page-refresh + stale-storage-write（newer-wins 应拒绝陈旧学习态）。"
+    },
+    {
+      "id": "smart-24h",
+      "label": "智能控制 24h（全天窗口，天气驱动）",
+      "day": 2,
+      "clock": { "from": "08:00", "to": "08:00" },
+      "expect": {
+        "driver": "smart",
+        "alarms": ["ac-smart", "ac-watchdog", "ac-smart-weather", "ac-active-boundary"],
+        "activity": ["smart", "activeHours"]
+      },
+      "injections": ["mode-switch-to-smart"],
+      "notes": "24h 连续智能控制（含夜间）：现场 activeHours 为全天 00:00–23:59（作者宿舍夜间舒适优先，23:00 不停机）。阶段边界 Day2 08:00 经 sync 通道 mode-switch-to-smart 切回智能（先切换后采样）；观察天气轮询、smartEquivalentOn 学习恢复（newer-wins）、off 安全计时、页读采纳与保险丝续期、看门狗自愈（🔧）。现场灵敏度 10。"
     }
   ]
 }
