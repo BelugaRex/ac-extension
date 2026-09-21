@@ -5688,8 +5688,19 @@ async function refreshACControlPage(tabId) {
     }
     return readyTab;
   } catch (error) {
-    console.error('[AC扩展] 恢复 AC 控制页面失败:', error?.message);
-    void appendDiagnosticLog('error', 'toggle-refresh-recovery', error);
+    const message = String(error?.message || error);
+    // 现场（2026-09-22 02:35:07）：消息发送（.579）后 5ms 即被移除——.584 的
+    // `chrome.tabs.get` 报 No tab with id。目标后台页在指令发送瞬间被并发回收是
+    // 标签生命周期竞态，不是控制失败；与上方 toggle-message 的 BFCache/「通道先行
+    // 关闭」同族，按同一原则降级为 warn，避免污染「本构建以来异常」统计与 soak 的
+    // error 闸门。用独立 source 保留出现频率可观测（后续按频率决定是否根治移交竞态）。
+    const targetTabGone = /No tab with id|Invalid tab ID|不存在/i.test(message);
+    console.error('[AC扩展] 恢复 AC 控制页面失败:', message);
+    void appendDiagnosticLog(
+      targetTabGone ? 'warn' : 'error',
+      targetTabGone ? 'toggle-target-tab-gone' : 'toggle-refresh-recovery',
+      error
+    );
     return null;
   }
 }

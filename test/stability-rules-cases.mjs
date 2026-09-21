@@ -498,6 +498,32 @@ export function runStabilityRulesCases(assertPass) {
     }, { at: now - 5 * MINUTE, findings: [] });
     assertPass(hasCode(prearm, 'pwm-on-prearm-failed', 'warn'), 'D5: pwm 开机步 prearm 失败入窗 → warn（on 槽位顺延）');
 
+    // D6/D6A: 按设计自身节奏产生的 warn 码（page-timer-adopt-stale 由 period=5min 的
+    // ac-watchdog 驱动 = 12 次/h）不得被统一 6/h 阈值误报突发；超过其设计下限才报。
+    const staleDesignRate = evaluate({
+      ...withHistory,
+      diagnosticLog: [
+        ...withHistory.diagnosticLog,
+        ...Array.from({ length: 8 }, (_, i) => ({
+          timestamp: now - i * 5 * MINUTE, level: 'warn', source: 'page-timer-adopt-stale', message: `s${i}`
+        }))
+      ]
+    }, { at: now - 40 * MINUTE, findings: [] });
+    assertPass(!hasCode(staleDesignRate, 'diagnostic-warn-burst:page-timer-adopt-stale', 'warn'),
+      'D6: 设计内频率的 warn 码（page-timer-adopt-stale = 12 次/h）不被 6/h 统一阈值误报突发');
+
+    const staleOverRate = evaluate({
+      ...withHistory,
+      diagnosticLog: [
+        ...withHistory.diagnosticLog,
+        ...Array.from({ length: 20 }, (_, i) => ({
+          timestamp: now - i * 2 * MINUTE, level: 'warn', source: 'page-timer-adopt-stale', message: `s${i}`
+        }))
+      ]
+    }, { at: now - 40 * MINUTE, findings: [] });
+    assertPass(hasCode(staleOverRate, 'diagnostic-warn-burst:page-timer-adopt-stale', 'warn'),
+      'D6A: 超过设计下限（30 次/h > 12）仍报突发，下限不是免报金牌');
+
     const prearmPersisted = evaluate({
       ...withHistory,
       diagnosticLog: [

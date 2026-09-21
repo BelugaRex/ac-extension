@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.57 |
+| 版本 | 0.9.58 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.57 更新说明
+## 0.9.58 更新说明
+
+### 中文
+
+修正一处健康检查报告的级别分类（不影响控制逻辑与界面行为）：当操作目标页面刚好在指令发出的瞬间被系统自行回收时，此前会被记为“错误”并触发红色告警，实际上这是页面生命周期的正常竞态、且扩展会在下一轮自动重新打开页面并完成操作（实测 2 分钟内完成）。现在这类情况改记为“警告”并单独标识，便于区分“竞态”与“真正失败”。
+
+### English
+
+Corrected the severity of one self-check signal (no control-logic or UI change): when the target page happens to be reclaimed by the browser at the very moment an instruction is sent, it was previously logged as an error and raised a red alert — even though this is a normal page-lifecycle race and the extension automatically reopens the page and completes the action on the next cycle (observed within 2 minutes). Such cases are now logged as a warning with their own label, so a race is distinguishable from a genuine failure.
+
+## Previous release notes
 
 ### 中文
 
@@ -536,12 +546,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.57.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.58.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.57.zip`。
+2. 上传 `releases/ac-ust-v0.9.58.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

@@ -5643,6 +5643,11 @@ return { reapplySmartSensitivityNow };`
       && backgroundSource.includes('dropdownNewCount: armResult.pageTimerDropdownNewCount'),
     '11J-6F: 关闭态判据把 leave 动画类视为「正在关闭」但进入类优先；后台两处透传必须带全 4 个取证字段（0.9.56 漏透传致 prevVisible/newVisible 恒为假 0）');
 
+  assertPass(backgroundSource.includes("'toggle-target-tab-gone'")
+      && /targetTabGone\s*\?\s*'warn'\s*:\s*'error'/.test(backgroundSource)
+      && backgroundSource.includes('No tab with id|Invalid tab ID'),
+    '11J-6G: 目标后台页在指令发送瞬间被并发移除（标签生命周期竞态）按 warn 记 toggle-target-tab-gone，不再污染 error 闸门与「本构建以来异常」统计');
+
   // 11J-6B: UST 页面改版后 Power-off after 定位健壮性——前缀匹配 + placeholder 兜底。
   const powerOffLabelMatcherSource = extractSourceSection(
     contentSource,

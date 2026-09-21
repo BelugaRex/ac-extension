@@ -48,6 +48,13 @@ const PAGE_TIMER_STALE_GRACE_MS = 5 * 60_000;     // 保险丝目标过期宽限
 const RETRY_ORPHAN_GRACE_MS = 5 * 60_000;         // 重试闹钟超时未执行的宽限
 const STEP_IN_FLIGHT_GRACE_MS = 6 * 60_000;       // 步骤在飞宽限：闹钟已触发、步骤执行中（无闹钟属正常），实测页面交互链可达 ~4min（2026-09-21 11:10:08 触发 → 11:14:12 提交）
 const WARN_BURST_PER_HOUR = 6;                    // 同一 warn 码每小时超过此次数算突发
+// 按设计自身节奏产生的 warn 码下限：统一阈值对这些码是误报。page-timer-adopt-stale
+// 由 ac-watchdog（period=5min）每 5 分钟做一次新鲜度检查，设计频率即 12 次/h；且按已有
+// 结论（UST 页面 picker 只在挂载时取一次，永不刷新）长寿标签页的读回**必然**为空、
+// 必然拒绝采纳——即「持续突发」是设计态而非病态（现场 w2–w6 连续误报）。
+const WARN_BURST_FLOOR_PER_HOUR = Object.freeze({
+  'page-timer-adopt-stale': 12
+});
 const MIN_BURST_WINDOW_MS = 60_000;               // 防两份快照贴太近时比率爆炸
 const SMART_SENTINEL_ON = 30;                     // 30/30 哨兵（语义 = 本轮不运行）
 const SMART_SENTINEL_OFF = 30;
@@ -576,9 +583,13 @@ function computeDiagnosticDelta(snapshot, previous, now, warnBurstPerHour) {
     const elapsedHours = elapsedMs / 3600000;
     for (const [source, count] of warnCounts) {
       const rate = count / elapsedHours;
-      if (rate > warnBurstPerHour) {
+      const threshold = Math.max(
+        warnBurstPerHour,
+        WARN_BURST_FLOOR_PER_HOUR[source] || 0
+      );
+      if (rate > threshold) {
         findings.push(finding('warn', 'platform', `diagnostic-warn-burst:${source}`,
-          `warn 码 ${source} 窗口内 ${count} 次（${rate.toFixed(1)} 次/h > ${warnBurstPerHour}）：`
+          `warn 码 ${source} 窗口内 ${count} 次（${rate.toFixed(1)} 次/h > ${threshold}）：`
           + '偶发按设计消化，持续突发即病'));
       }
     }

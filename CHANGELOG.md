@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.58
+
+- **修正一处诊断分级误判（无控制行为变更）**：0.9.57 重锚后首次告警即命中——02:35:07.579 开机步向目标后台页发指令后 5ms，该页被并发回收（.584 `chrome.tabs.get` 报 `No tab with id: 242251441.`），旧代码记为 `error`（`toggle-refresh-recovery`），于是每个窗口都被 soak 的 `diagnostic-error` 闸门判红。这是**标签生命周期竞态**，与同函数内已按设计降级的 BFCache/「listener 已返回异步应答但通道先行关闭」同族；现改用独立 source `toggle-target-tab-gone` 按 **warn** 记录（保留频率可观测），真正恢复失败仍为 error。AC 实际在 02:37:17 自行重开新页并成功完成（带 19.9min 有效证明）。
+- **校准 soak 规则阈值**：`page-timer-adopt-stale` 由 `ac-watchdog`（period=5min）每 5 分钟执行一次新鲜度检查，**设计频率即 12 次/h**，而统一突发阈值为 6 次/h → w2–w6 连续六个窗口被误报为「warn 突发」。现加 `WARN_BURST_FLOOR_PER_HOUR` 按码设下限（`page-timer-adopt-stale: 12`），超过设计下限（实测 30 次/h）仍报突发，下限不是免报金牌。
+- 新增回归：11J-6G（源码钉 `toggle-target-tab-gone` 分级）、D6/D6A（规则层：设计频率不误报、超设计频率仍报）。
+- 已记录待根治项（非本轮修复）：开机步「移交同一后台页」（17J）与「终态立即回收」（17M）之间的移交竞态，会让开机指令首次打在已被回收的页上，代价约 2 分钟延退（AC 最终正确）；本轮只做分级修正，根治需另设计并单独验证。
+
 ## 0.9.57
 
 - **修复 `dropdowns=1` 偶发写入失败的根本原因（48h 连续实测定位，非猜测）**：在真实 UST 页面直接实测取证（只开/关 picker、不写值），发现该页 rc-picker 关闭下拉层时**只挂进入/离开动画类，永不回落到 `ant-picker-dropdown-hidden`**——Escape 关闭后 2.2s className 仍停在 `ant-slide-up-leave ant-slide-up-leave-active ant-slide-up`（动画结束回调不触发；同页初始未经开关的态确实带 `-hidden`）。`findVisiblePickerDropdowns()` 此前只认 `-hidden`，于是把「已请求关闭、正在离开」的层**永久判为可见**：写入前清理关不掉 → 确认稳定窗必然超时 → 已成功落页的写入被误杀成 `confirm-stable` 失败，白顺延一个开机槽位（现场单次停机最长 52 分钟）。判据改为：带 `ant-*-leave(-start|-active)` 的层视为「正在关闭」不计入可见；`ant-*-enter*`（正在进入）优先，避免 React 复用节点重开时残留 leave 类被误判。这是 0.9.54（Escape 收尾）、0.9.55（覆盖扩面）、0.9.56（补判别信号）之后的真正根因。
