@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.54 |
+| 版本 | 0.9.55 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.54 更新说明
+## 0.9.55 更新说明
+
+### 中文
+
+继续修复循环模式开机写入的可靠性（48 小时连续运行实测驱动）：上一版让扩展在确认面板迟迟未关时主动收起面板，但实测发现当页面上残留着上一次交互留下的下拉面板时，主动关闭只作用于当前控件、收不掉残留面板，写入仍会被误判为失败并推迟到下一时段。现在会同时请求关闭当前控件与每一个仍可见的面板，残留面板也能被收掉；若面板确实关不掉，行为与判断标准不变（不会把未关闭的面板当作成功）。另外，失败时诊断记录会带上可见面板的特征串，便于后续定位。控制逻辑与界面行为不变。
+
+### English
+
+Further reliability fixes for interval-mode power-off writes, driven by a 48-hour continuous run: the previous version actively dismissed the picker panel when it lingered, but field runs showed that when a leftover panel from a previous interaction is still on the page, the dismissal only affected the current control and could not close the leftover one — the write was still misread as a failure and deferred to the next slot. The extension now requests dismissal for the current control and every visible panel, so leftovers are cleared as well; if a panel genuinely cannot be closed, the behavior and the acceptance rule are unchanged (an unclosed panel is never treated as success). Failure diagnostics now also carry a fingerprint of the visible panels for faster field diagnosis. Control logic and UI behavior are unchanged.
+
+## Previous release notes
 
 ### 中文
 
@@ -506,12 +516,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.54.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.55.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.54.zip`。
+2. 上传 `releases/ac-ust-v0.9.55.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

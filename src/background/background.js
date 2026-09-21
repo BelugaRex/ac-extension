@@ -4349,7 +4349,8 @@ const PAGE_TIMER_FAILURE_STRING_LIMITS = Object.freeze({
   failureStage: 48,
   expectedValue: 16,
   observedValue: 16,
-  observedTitle: 16
+  observedTitle: 16,
+  visibleDropdownDetail: 200
 });
 const PAGE_TIMER_FAILURE_NUMBER_LIMITS = Object.freeze({
   attempt: 3,
@@ -4399,6 +4400,9 @@ function normalizePageTimerFailure(failure, fallbackError = '') {
     if (normalized.observedTitle) evidence.push(`title=${normalized.observedTitle}`);
     if (normalized.visibleDropdownCount > 0) {
       evidence.push(`dropdowns=${normalized.visibleDropdownCount}`);
+    }
+    if (normalized.visibleDropdownCount > 0 && normalized.visibleDropdownDetail) {
+      evidence.push(`dropdownDetail=${normalized.visibleDropdownDetail}`);
     }
     return evidence.length
       ? `${normalized.error} [${evidence.join(', ')}]`

@@ -5594,6 +5594,12 @@ return { reapplySmartSensitivityNow };`
       && contentSource.includes("key: 'Escape'")
       && contentSource.includes('if (closePowerOffPickerDropdowns(input) > 0)'),
     '11J-6C: 写入前清理上次遗留的可见下拉层，避免 select-ok 误判');
+  assertPass(contentSource.includes('function describeVisiblePickerDropdowns(')
+      && contentSource.includes("dropdown.querySelector?.('.ant-picker-panel-container') || dropdown")
+      && contentSource.includes('visibleDropdownDetail: describeVisiblePickerDropdowns()')
+      && /visibleDropdownDetail: 200/.test(backgroundSource)
+      && backgroundSource.includes('dropdownDetail=${normalized.visibleDropdownDetail}'),
+    '11J-6D: 下拉层关闭对 input 与每个可见 dropdown 各发一次 Escape，并随失败诊断上报可见层类名指纹');
 
   // 11J-6B: UST 页面改版后 Power-off after 定位健壮性——前缀匹配 + placeholder 兜底。
   const powerOffLabelMatcherSource = extractSourceSection(

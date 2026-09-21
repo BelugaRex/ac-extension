@@ -651,6 +651,16 @@ function getPowerOffTimerObservation(state = findPowerOffTimerControlState()) {
   };
 }
 
+// 取证：失败瞬间可见下拉层的类名指纹。真实页面的 dropdown 无 id，仅凭
+// visibleDropdownCount 一个数字无法判断是哪一层没关掉（本次层 / 上次残留层），
+// 因此把类名串随失败诊断上报，供后续定位。
+function describeVisiblePickerDropdowns() {
+  return findVisiblePickerDropdowns()
+    .map(dropdown => String(dropdown.className || 'dropdown').trim().replace(/\s+/g, ' '))
+    .join(' | ')
+    .slice(0, 200);
+}
+
 function createPowerOffTimerTypingFailure(failureStage, details = {}) {
   const state = details.state || findPowerOffTimerControlState();
   return {
@@ -663,7 +673,8 @@ function createPowerOffTimerTypingFailure(failureStage, details = {}) {
     ...(details.observedTitle === undefined ? {} : { observedTitle: details.observedTitle }),
     ...(details.visibleDropdownCount === undefined
       ? {}
-      : { visibleDropdownCount: details.visibleDropdownCount })
+      : { visibleDropdownCount: details.visibleDropdownCount }),
+    visibleDropdownDetail: describeVisiblePickerDropdowns()
   };
 }
 
@@ -1564,23 +1575,35 @@ function findVisiblePickerDropdowns() {
   });
 }
 
-// 关闭上次尝试遗留的下拉层（rc-picker 通过 Escape 关闭），
+// 关闭遗留/未收起的下拉层（rc-picker 通过 Escape 关闭），
 // 避免遗留 dropdown 与本次新打开的下拉层叠加，被误判为「多个可见 OK」而 select-ok 失败。
+// 现场（2026-09-21 22:00 PWM 预布防仍以 dropdowns=1 收尾失败）：真实页面的 dropdown 没有 id、
+// input 也没有 aria-controls/aria-owns 关联（无 id 下拉层），因此「本次打开的层」与「上次遗留的层」
+// 在 DOM 上无从分辨；只把 Escape 打在 input 上，只能请求关闭与 input 绑定的那一层，关不掉残留层。
+// 故对 input 与每个可见 dropdown（含其 panel 容器）各发一次 Escape：本次层由 input 收到，残留层由
+// 它自己收到，二者在同一次调用里都被请求关闭；真正关不掉的仍由既有超时路径判失败（契约不变）。
 function closePowerOffPickerDropdowns(input) {
-  if (!input || typeof input.dispatchEvent !== 'function') return 0;
   const visible = findVisiblePickerDropdowns();
   if (visible.length === 0) return 0;
-  try {
-    input.dispatchEvent(new KeyboardEvent('keydown', {
-      key: 'Escape',
-      code: 'Escape',
-      keyCode: 27,
-      which: 27,
-      bubbles: true,
-      cancelable: true
-    }));
-  } catch (_) {
-    return 0;
+  const sendEscape = (target) => {
+    if (!target || typeof target.dispatchEvent !== 'function') return;
+    try {
+      target.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        keyCode: 27,
+        which: 27,
+        bubbles: true,
+        cancelable: true
+      }));
+    } catch (_) {
+      // 派发失败不抛给调用方，交给既有超时路径判失败。
+    }
+  };
+  sendEscape(input);
+  for (const dropdown of visible) {
+    sendEscape(dropdown.querySelector?.('.ant-picker-panel-container') || dropdown);
+    sendEscape(dropdown);
   }
   return visible.length;
 }

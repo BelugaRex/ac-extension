@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.55
+
+- 修复下拉层关闭只作用于「本次控件」的机制缺口（现场：2026-09-21 22:00 循环模式开机步仍以 `dropdowns=1` 收尾失败，即 0.9.54 修复② 上线后的首次实测复现）：真实页面的 `.ant-picker-dropdown` 没有 id、input 也没有 `aria-controls`/`aria-owns` 关联（无 id 下拉层），因此「本次打开的层」与「上次遗留的层」在 DOM 上无从分辨；只把 Escape 打在 input 上，只能请求关闭与 input 绑定的那一层，关不掉残留层，800ms 稳定窗照样等满超时、白白顺延开机槽位。现对 input 与每个可见 dropdown（含其 `.ant-picker-panel-container`）各发一次 Escape：本次层由 input 收到，残留层由它自己收到，同一次调用里一起请求关闭；真正关不掉的仍由既有超时路径判失败（「OK 未关闭选择器不得伪报成功」契约不变）。现场取证（只开/关 picker、不写值）：Escape 打在 input 上确实能关闭下拉层并加上 `ant-picker-dropdown-hidden`（可见层 1→0），证实方向正确、失败源于覆盖不全。
+- 失败诊断补可见层指纹：`visibleDropdownDetail`（可见 dropdown 的类名串）经后台字段白名单 `PAGE_TIMER_FAILURE_STRING_LIMITS`（上限 200、同款脱敏）校验后由 `formatPageTimerFailureEvidence` 输出为 `dropdownDetail=...`。此前失败只能看到一个数字 `dropdowns=1`，无 id 页面上无法判断是哪一层没关掉；下次复现即可直接定位。
+- 回归钉 11J-6D（源码级）：关闭函数对 input 与每个可见 dropdown 各发一次 Escape、`visibleDropdownDetail` 在 content 侧生成且经后台白名单与证据串输出。完整档门禁 7/7。
+
 ## 0.9.54
 
 - 修复循环模式开机后 storage 无页面定时器证明（现场：2026-09-21 soak PWM 24h 块，on 相位每份采样都报）：`armPowerOffTimerEnsuringOn` 对 `setPageTimer` 恒定 `deferVerification: true`（写入后不内联验证、提前返回），toggle 后的新鲜页验证虽做但成功返回不带证明，PWM 开机步 `resolvePageTimerArmHold` 的成功分支此前不写回 `schedule`——智能路径与补设路径都会写，PWM 常规路径漏了。后果：ON 相位期间 storage 无证明 → 停机边界误判「证明缺失」走 hold 补设 1 分钟定时器多一次往返（现场 09:48 服务器延迟时发生）、病历「page timer picker 空/未设」❌、跨设备新鲜度闸门缺本地真相。现与智能路径同口径补写 `pageTimerMinutes/TargetAt`（ON 提交计划不带 `proofAction='clear'`，证明驻留整个 ON 相位）。回归钉 10I。
