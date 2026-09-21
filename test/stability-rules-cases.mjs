@@ -219,8 +219,12 @@ export function runStabilityRulesCases(assertPass) {
 
   // ---- C: 循环模式 ----
   {
-    const fuseMissing = evaluate(snapshot({ schedule: baseSchedule({ pwmState: 'off', pageTimerMinutes: null, pageTimerTargetAt: 0 }) }));
-    assertPass(hasCode(fuseMissing, 'pwm-fuse-missing', 'warn'), 'C1: PWM ON 相位无保险丝 → warn');
+    const proofMissing = evaluate(snapshot({ schedule: baseSchedule({ pwmState: 'off', pageTimerMinutes: null, pageTimerTargetAt: 0 }) }));
+    assertPass(hasCode(proofMissing, 'pwm-proof-missing', 'warn'),
+      'C1: PWM ON 相位提交后证明未落盘 → pwm-proof-missing warn（2026-09-21 实证：deferVerification + PWM 调用方漏写回；保险丝实数在页）');
+
+    const fuseMissing = evaluate(snapshot({ schedule: baseSchedule({ pwmState: 'off', pageTimerMinutes: null, pageTimerTargetAt: 0, pageTimerError: '原页面关机定时器缺失，已补设 1 分钟定时器；本轮不推进且不点击开关' }) }));
+    assertPass(hasCode(fuseMissing, 'pwm-fuse-missing', 'warn'), 'C1: 布防报错（pageTimerError 非空）→ pwm-fuse-missing warn（保险丝真缺）');
 
     const fuseExpired = evaluate(snapshot({
       schedule: baseSchedule({ pwmState: 'off', pageTimerMinutes: 30, pageTimerTargetAt: at(11, 0) })   // 1 小时前

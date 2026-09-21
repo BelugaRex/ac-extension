@@ -59,6 +59,7 @@ const STICKY_CODES = new Set([
   'automation-trigger-overdue',
   'pwm-fuse-missing',
   'pwm-fuse-expired',
+  'pwm-proof-missing',
   'pwm-on-prearm-failed',
   'smart-fuse-missing',
   'smart-fuse-expired',
@@ -390,9 +391,22 @@ export function evaluateSample(rawSnapshot, previous = null, options = {}) {
         && schedule.pageTimerMinutes !== undefined
         && Number(schedule.pageTimerMinutes) > 0;
       const targetAt = Number(schedule.pageTimerTargetAt) || 0;
-      if (!hasTimer) {
+      // 证明缺失分两种形态（2026-09-21 10:07 现场实证）：布防报错（pageTimerError
+      // 非空，含停机边界 hold 的「补设 1 分钟」文本）= 保险丝真没确认，AC 有跑飞
+      // 风险；布防成功但证明没落盘 = armPowerOffTimerEnsuringOn 恒定 deferVerification、
+      // 成功返回不带证明，PWM 调用方 resolvePageTimerArmHold 未写回
+      // schedule.pageTimerMinutes/TargetAt（smart 路径 runSmartStep 有写回，PWM 漏了）
+      // ——保险丝实数在页且按时兑现，但停机边界误判「证明缺失」走 hold 多一次往返、
+      // 病历 ❌、跨设备新鲜度闸门缺本地真相。修复随下版（mid-soak 冻结产品代码）。
+      const armFailed = String(schedule.pageTimerError || '').length > 0;
+      if (!hasTimer && armFailed) {
         findings.push(finding('warn', 'pwm', 'pwm-fuse-missing',
-          'pwmState=off（AC 正开）但无页面定时器保险丝：AC 不会自动关闭'));
+          'pwmState=off（AC 正开）且布防未确认（pageTimerError 非空）：保险丝缺失，AC 不会自动关闭'));
+      } else if (!hasTimer) {
+        findings.push(finding('warn', 'pwm', 'pwm-proof-missing',
+          'pwmState=off（ON 相位已提交）但 storage 无页面定时器证明：PWM 布防成功路径未写回 proof'
+          + '（恒 deferVerification + resolvePageTimerArmHold 漏写，smart 路径有写回）——保险丝实数在页'
+          + '且按时兑现，但停机边界误判证明缺失走 hold 往返、病历与跨设备新鲜度缺本地真相'));
       } else if (targetAt > 0 && targetAt + PAGE_TIMER_STALE_GRACE_MS < now) {
         findings.push(finding('warn', 'pwm', 'pwm-fuse-expired',
           `页面定时器目标 ${new Date(targetAt).toISOString()} 已过期 ${Math.round((now - targetAt) / 60000)}min：`
