@@ -3890,6 +3890,14 @@ async function runPwmStep() {
       observations.pageTimerError = '';
       schedule.pageTimerError = '';
       lastPwmPrearmLoggedStage = '';
+      // 现场（2026-09-21 soak）：PWM 布防走 armPowerOffTimerEnsuringOn 恒
+      // deferVerification，成功返回不带证明；本分支此前不写回 schedule，导致 ON
+      // 相位期间 storage 无页面定时器证明（智能路径有写回、补设路径也写）——停机
+      // 边界误判「证明缺失」走 hold 补设 1 分钟定时器多一次往返、病历「page timer
+      // picker 空/未设」❌、跨设备新鲜度闸门缺本地真相。与智能路径同口径补写；ON
+      // 提交计划不带 proofAction='clear'，证明驻留整个 ON 相位。
+      schedule.pageTimerMinutes = armResult.actualDelayMinutes || plan.timerMinutes;
+      schedule.pageTimerTargetAt = Number(armResult.targetAt) || 0;
       await recordControlAuditTimerPrearm(
         'ok',
         Number(armResult?.targetAt) || 0,

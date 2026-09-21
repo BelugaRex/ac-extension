@@ -7,7 +7,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | AC-UST |
-| 版本 | 0.9.53 |
+| 版本 | 0.9.54 |
 | 清单 | Manifest V3 |
 | 类别 | 工作效率（Productivity） |
 | 语言 | 中文（简体）、English |
@@ -23,7 +23,17 @@
 
 PWM AC scheduling, weather-based smart control, optional operating-hour limits, and cross-device phase alignment for HKUST Smart Power Meter.
 
-## 0.9.53 更新说明
+## 0.9.54 更新说明
+
+### 中文
+
+循环模式可靠性修复（48 小时连续运行实测驱动）：① 开机写入关机定时器后，若确认面板偶发没有及时关闭，现在会主动收起面板再复核——已写成功的时刻不再被误判为失败，避免白白推迟到下一个时段（现场单次冷气停机最长因此缩短约 50 分钟）；② 循环模式运行期间现在会正确记录页面定时器状态，停机边界不再多走一次「补设 1 分钟保险」的往返，医生检查报告里「页面定时器」一行也不再显示为空，跨设备的状态比对重新有本地真相可依。控制逻辑与界面行为不变。
+
+### English
+
+Reliability fixes for interval (PWM) mode, driven by a 48-hour continuous run: (1) after writing the power-off time, if the picker panel occasionally fails to close in time, the panel is now actively dismissed before re-verifying — a successfully written time is no longer misread as a failure, so the AC is no longer needlessly deferred to the next slot (field runs saw up to ~50 minutes of unnecessary downtime); (2) the page timer state is now correctly recorded while interval mode is running, so the shutdown boundary no longer takes an extra "re-arm a 1-minute fuse" round trip, the self-check report no longer shows the page timer as empty, and cross-device state comparison once again has a local source of truth. Control logic and UI behavior are unchanged.
+
+## Previous release notes
 
 ### 中文
 
@@ -496,12 +506,12 @@ Open source: https://github.com/BelugaRex/ac-ust
 
 ## ZIP 上传
 
-运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.53.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
+运行 `bash ./build.sh` 后，上传 `releases/ac-ust-v0.9.54.zip`。ZIP 内直接包含 `manifest.json`，没有额外的 `dist/` 外层目录。
 
 ## 发布流程
 
 1. 运行构建与自动化测试，确认版本、ZIP、图标和本目录资料通过验证。
-2. 上传 `releases/ac-ust-v0.9.53.zip`。
+2. 上传 `releases/ac-ust-v0.9.54.zip`。
 3. 填写商品详情、隐私声明、权限理由与审核测试说明。
 4. 选择私享（Private）、受信任测试人员和香港地区。
 5. 提交审核时选择推迟发布；审核通过后在允许期限内由作者手动发布。

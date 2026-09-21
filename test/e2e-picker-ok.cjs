@@ -19,6 +19,7 @@ const cases = [
   { name: '多个无法关联的下拉层拒绝提交', overlap: true, persistentOverlap: true, failure: 'select-ok' },
   { name: 'OK 一直禁用时明确失败', neverEnable: true, failure: 'select-ok' },
   { name: 'OK 未关闭选择器时不能伪报保存成功', stayOpen: true, failure: 'confirm-stable' },
+  { name: 'OK 后下拉层迟闭，Escape 收尾按成功', enableDelay: 250, escapeClosesDropdown: true },
   { name: '后台每秒调度仍完成输入与 OK，动画帧暂停不阻塞', timerFloor: 1000, maxMs: 8000 },
   { name: '后台每秒调度兼容输入框重建与 OK 延迟启用', timerFloor: 1000, enableDelay: 250, replaceInput: true },
   { name: '后台每秒调度时未关闭下拉层仍拒绝假成功', timerFloor: 1000, stayOpen: true, failure: 'confirm-stable' }
@@ -75,6 +76,12 @@ async function runCase(browser, options) {
             state.enter += 1;
             input.value = '00:51';
           }
+          if (event.key === 'Escape' && options.escapeClosesDropdown) {
+            // 竞态现场：OK 点击后下拉层迟闭，仅在 Escape 后才关（value/title 已正确）。
+            dropdown.hidden = true;
+            dropdown.classList.add('ant-picker-dropdown-hidden');
+            document.querySelector(inputSelector).setAttribute('aria-expanded', 'false');
+          }
         });
         input.addEventListener('change', () => {
           state.changedAt = Date.now();
@@ -117,7 +124,7 @@ async function runCase(browser, options) {
         state.submitted = live.value;
         live.setAttribute('title', live.value);
         live.setAttribute('readonly', '');
-        if (!options.stayOpen) {
+        if (!options.stayOpen && !options.escapeClosesDropdown) {
           dropdown.hidden = true;
           dropdown.classList.add('ant-picker-dropdown-hidden');
           live.setAttribute('aria-expanded', 'false');

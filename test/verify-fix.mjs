@@ -3837,6 +3837,27 @@ async function runTests() {
       && pwmBody.includes('lastPwmPrearmLoggedStage = \'\';'),
     '10H: 预布防失败写 pwm-prearm-failed 诊断日志并按阶段去重、成功后复位');
 
+  // 10I: PWM 布防成功后必须把页面定时器证明写回 schedule。现场（2026-09-21 soak）：
+  // armPowerOffTimerEnsuringOn 恒 deferVerification，成功返回不带证明；本分支此前
+  // 不写回 → ON 相位期间 storage 无证明（smart 路径 runSmartStep 有写回、补设路径
+  // 也写），停机边界误判「证明缺失」走 hold 补设 1 分钟往返、病历 ❌、跨设备新鲜度
+  // 闸门缺本地真相。ON 提交计划不带 proofAction='clear'，证明驻留整个 ON 相位。
+  const pwmArmOkStart10i = pwmBody.indexOf(
+    '} else if (armResult?.success) {',
+    pwmArmObservationIdx10g
+  );
+  const pwmArmOkEnd10i = pwmBody.indexOf(
+    "} else if (armResult?.failureStage === 'write') {",
+    pwmArmOkStart10i
+  );
+  const pwmArmOkBody10i = pwmArmOkStart10i >= 0 && pwmArmOkEnd10i > pwmArmOkStart10i
+    ? pwmBody.slice(pwmArmOkStart10i, pwmArmOkEnd10i)
+    : '';
+  assertPass(
+    pwmArmOkBody10i.includes('schedule.pageTimerMinutes = armResult.actualDelayMinutes')
+      && pwmArmOkBody10i.includes('schedule.pageTimerTargetAt = Number(armResult.targetAt)'),
+    '10I: PWM 布防成功分支写回 pageTimerMinutes/TargetAt（与 smart 路径同口径，修复证明不落盘）');
+
   // ===== 用例 11: v0.5.13 新鲜页面定时器确认与旁路保护 =====
   // DOM 实测：已设置时 .ant-picker input 的 value/title 均为 HH:MM，关机后均为空。
   // 不能把当前 React 页面刚写入的 value 当作服务器持久化成功；必须从全新页面再读一次。

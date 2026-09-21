@@ -809,6 +809,18 @@ async function waitForConfirmedPowerOffTimerInput(
       visibleBefore,
       openedDropdown
     });
+    // 现场（2026-09-21 soak 5 连发）：OK 点击后 value/title 都已正确落页，但下拉层
+    // 偶发未关（重开/关闭动画竞态）→ 严格确认等满 800ms 稳定窗超时，把本来成功的
+    // 写入误杀成 confirm-stable 失败，白白顺延一个开机槽位（现场单次停机最长 52
+    // 分钟）。值已正确而下拉层可见时主动 Escape 收尾；关不上（stayOpen 真故障）仍由
+    // 既有超时路径判失败，「OK 未关闭选择器不得伪报成功」契约不变。
+    if (!accepted
+        && state.controlCount === 1
+        && rawValue === value
+        && (rawTitle === value || (allowLocalOnly && rawTitle === ''))
+        && visibleDropdowns.length > 0) {
+      closePowerOffPickerDropdowns(input);
+    }
     if (!accepted) return { ok: false, state, input, rawValue, rawTitle, visibleDropdowns };
     return {
       ok: true,
