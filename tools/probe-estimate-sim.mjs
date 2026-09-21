@@ -22,8 +22,8 @@
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const smartMode = require('../smart-mode.js');
-const billing = require('../billing-helpers.js');
+const smartMode = require('../src/shared/smart-mode.js');
+const billing = require('../src/shared/billing-helpers.js');
 
 const CYCLE = smartMode.SMART_MODE.CYCLE_MINUTES; // 30 分钟
 const MIN = 60 * 1000;

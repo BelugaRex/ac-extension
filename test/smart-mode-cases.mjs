@@ -1,4 +1,4 @@
-import smartMode from '../smart-mode.js';
+import smartMode from '../src/shared/smart-mode.js';
 
 export function runSmartModeCases(assertPass) {
   // K 映射（档位 0→0.50，档位 10→1.50，档位 5→1.00 即作者标定基准）

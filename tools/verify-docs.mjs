@@ -251,7 +251,7 @@ async function verifyZhinan() {
 // ---------------------------------------------------------------
 
 async function verifySourceAgreement() {
-  const smartPhase = await read('smart-phase.js');
+  const smartPhase = await read('src/background/scheduling/smart-phase.js');
   check(
     typeof smartPhase === 'string'
       && smartPhase.includes('setMinutes(25')
@@ -259,7 +259,7 @@ async function verifySourceAgreement() {
     'smart-phase.js prefetch slots are :25/:55'
   );
 
-  const billing = await read('billing-helpers.js');
+  const billing = await read('src/shared/billing-helpers.js');
   if (typeof billing === 'string') {
     // off 必须走严格转换：`Number(null) === 0` 会把「字段缺失」静默当成
     // off = 0（连轴转、duty = 1），返回一个明确乐观的估算而不是 null。
@@ -271,7 +271,7 @@ async function verifySourceAgreement() {
     check(false, 'billing-helpers.js readable');
   }
 
-  const smartMode = await read('smart-mode.js');
+  const smartMode = await read('src/shared/smart-mode.js');
   if (typeof smartMode === 'string') {
     // 切片靠位置（模块末尾的 IIFE return）。模块内一旦出现更靠后的 `return {`，
     // 切片会指错地方——先自校验切片里含一个必然导出的符号，避免静默假通过。
@@ -310,7 +310,7 @@ async function verifySourceAgreement() {
   // 指北声明的闹钟职责必须都能在 background.js 找到。字符类含数字，因为
   // `ac-close-tab-` 这类动态前缀在运行时会拼上数字 id。指北只读一次。
   const zhinan = await read(ZHINAN);
-  const background = await read('background.js');
+  const background = await read('src/background/background.js');
   const alarms = typeof background === 'string'
     ? new Set([...background.matchAll(/'((?:ac-)[a-z0-9_-]+)'/g)].map((match) => match[1]))
     : new Set();

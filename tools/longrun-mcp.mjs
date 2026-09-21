@@ -435,8 +435,10 @@ function runInit(options) {
   console.log('');
   console.log('启动核对清单（按序执行）：');
   console.log(`  1. dist/ 已过校验（版本 = 源码 = ${expectedVersion}）。确认外侧 Chrome 加载的就是 dist/：`);
-  console.log('     chrome://extensions 看路径为仓库 dist/ 目录、版本号与上面一致；不一致则 Chrome MCP reload_extension 重载');  console.log('  1.5 限时运行按场景计划启用（activeHours 08:00–23:00）：');
-  console.log('     popup 手动开启，或按 day1-smart 阶段的 active-hours-on 注入片段经 sync 通道启用');  console.log('  2. 起无人值守骨架（同一本账本，夜间/会话外持续采样）：');
+  console.log('     chrome://extensions 看路径为仓库 dist/ 目录、版本号与上面一致；不一致则 Chrome MCP reload_extension 重载');
+  console.log('  1.5 按当前场景阶段准备驱动与限时运行：以 scenario.phases 的 injections/notes 为准，');
+  console.log('      popup 手动设置与 sync 通道注入口径一致；阶段边界先切换后采样，activeHours 保持现场值');
+  console.log('  2. 起无人值守骨架（同一本账本，夜间/会话外持续采样）：');
   console.log('     node tools/stability-watch.mjs watch --interval 300 &');
   console.log('  3. 每次阶段边界：node tools/longrun-mcp.mjs phase 取执行单');
   console.log('  4. 智能体检查点：Chrome MCP evaluate_script（serviceWorkerId 指向扩展 SW）跑 probe 输出，');

@@ -257,7 +257,7 @@ async function run() {
 
     assert(workerIdentity.version === manifest.version
         && workerIdentity.backgroundHash === expectedBackgroundHash,
-      '实际运行的 Service Worker 与 dist/background.js 版本及字节哈希一致');
+      '实际运行的 Service Worker 与 dist/src/background/background.js 版本及字节哈希一致');
     assert(homeStatus?.isOn === false,
       '真实 content script 从精确 AC home fixture 确认冷气为 OFF');
     assert(fixture.recoveryPlan?.kind === 'repair-clock',

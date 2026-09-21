@@ -3,17 +3,19 @@
 // ============================================================
 
 // i18n 辅助函数 — 使用 fetch-based I18n 模块（绕过 chrome.i18n 不可靠性）
-importScripts('i18n.js');
-importScripts('sync-helpers.js');  // 跨设备同步的纯函数（composeSyncPayload / computePhaseAdoption）
-importScripts('schedule-mutations.js');
-importScripts('smart-retry.js');
-importScripts('pwm-retry.js');
-importScripts('pwm-phase.js');  // PWM 阶段推进、恢复与 live alarm 对齐的纯决策
-importScripts('smart-phase.js');  // 智能模式半点调度与绝对关机目标纯决策
-importScripts('smart-recovery.js');
-importScripts('interval-recovery.js');
-importScripts('recovery-coordinator.js');
-importScripts('smart-mode.js');  // 智能模式纯决策（computeSmartOnMinutes 等，无 chrome.* 副作用）
+// 目录约定：background/ = SW 入口；scheduling/ = 调度引擎（相位/重试/计划/跨设备对齐）；
+// recovery/ = 自愈恢复决策；../shared/ = 后台·内容·弹窗共用模块。路径相对本 SW 脚本。
+importScripts('../shared/i18n.js');
+importScripts('./scheduling/sync-helpers.js');  // 跨设备同步的纯函数（composeSyncPayload / computePhaseAdoption）
+importScripts('./scheduling/schedule-mutations.js');
+importScripts('./scheduling/smart-retry.js');
+importScripts('./scheduling/pwm-retry.js');
+importScripts('./scheduling/pwm-phase.js');  // PWM 阶段推进、恢复与 live alarm 对齐的纯决策
+importScripts('./scheduling/smart-phase.js');  // 智能模式半点调度与绝对关机目标纯决策
+importScripts('./recovery/smart-recovery.js');
+importScripts('./recovery/interval-recovery.js');
+importScripts('./recovery/recovery-coordinator.js');
+importScripts('../shared/smart-mode.js');  // 智能模式纯决策（computeSmartOnMinutes 等，无 chrome.* 副作用）
 const t = (key, ...subs) => I18n.t(key, ...subs);
 
 // ===== Packaged-only control lifecycle audit =====
@@ -2608,7 +2610,7 @@ async function ensureOffscreen() {
     const hasDoc = await chrome.offscreen.hasDocument();
     if (!hasDoc) {
       await chrome.offscreen.createDocument({
-        url: 'offscreen.html',
+        url: 'src/offscreen/offscreen.html',
         reasons: ['BLOBS'],
         justification: '保持 Service Worker 活跃以确保 PWM 定时任务可靠运行'
       });
@@ -5347,13 +5349,13 @@ async function injectContentScriptsIntoExactHome(tabId) {
     if (!await getExactACHomeTab(tabId)) return false;
     await chrome.scripting.executeScript({
       target: { tabId },
-      files: ['billing-helpers.js', 'content.js'],
+      files: ['src/shared/billing-helpers.js', 'src/content/content.js'],
       injectImmediately: true
     });
     if (!await getExactACHomeTab(tabId)) return false;
     await chrome.scripting.executeScript({
       target: { tabId },
-      files: ['page-confirm.js'],
+      files: ['src/content/page-confirm.js'],
       world: 'MAIN',
       injectImmediately: true
     });

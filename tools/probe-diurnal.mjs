@@ -3,7 +3,7 @@
 // 变体（B/C/D）在脚本侧复用模块返回的 atIn 做偏移后走同一套钳制/取整/连转管线，
 // 管线函数（clampAndRoundOnMinutes / RUNTHROUGH 判定）同样取自真实模块，保证口径一致。
 // 用法：node tools/probe-diurnal.mjs
-import smartMode from '../smart-mode.js';
+import smartMode from '../src/shared/smart-mode.js';
 
 const {
   SMART_MODE,

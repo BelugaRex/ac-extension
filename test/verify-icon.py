@@ -203,7 +203,7 @@ derived_icons_exact = (
     and pixels_of(128) == nearest_neighbor_derivation(32, 3, 128)
 )
 
-popup_path = os.path.join(os.path.dirname(icons_dir), 'popup.html')
+popup_path = os.path.join(os.path.dirname(icons_dir), 'src', 'popup', 'popup.html')
 with open(popup_path, encoding='utf-8') as popup_file:
     popup_icon_refs = sorted(set(
         re.findall(r'icons/([A-Za-z0-9_-]+\.png)', popup_file.read())

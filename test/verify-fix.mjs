@@ -6,11 +6,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
-import syncHelpers from '../sync-helpers.js';
-import billingHelpers from '../billing-helpers.js';
-import pwmPhase from '../pwm-phase.js';
-import smartPhase from '../smart-phase.js';
-import smartMode from '../smart-mode.js';
+import syncHelpers from '../src/background/scheduling/sync-helpers.js';
+import billingHelpers from '../src/shared/billing-helpers.js';
+import pwmPhase from '../src/background/scheduling/pwm-phase.js';
+import smartPhase from '../src/background/scheduling/smart-phase.js';
+import smartMode from '../src/shared/smart-mode.js';
 import { runAcPageContractCases } from './ac-page-contract-cases.mjs';
 import { runPwmPhaseCases } from './pwm-phase-cases.mjs';
 import { runPwmRetryCases } from './pwm-retry-cases.mjs';
@@ -799,7 +799,7 @@ async function runTests() {
       && !pollutionKeys.includes('balanceMinutes')
       && !pollutionKeys.some(key => key.startsWith('_')),
     '诊断自愈只持久化 schedule 字段，不把 full snapshot 运行时字段写入 ac_schedule');
-  const popupProjectionSource = fs.readFileSync(path.join(ROOT, 'popup.js'), 'utf8');
+  const popupProjectionSource = fs.readFileSync(path.join(ROOT, 'src/popup/popup.js'), 'utf8');
   const popupDiagnoseHandlerSource = popupProjectionSource.slice(
     popupProjectionSource.indexOf("btnDiagnose.addEventListener('click', async () => {")
   );
@@ -1018,8 +1018,8 @@ async function runTests() {
     '5d-7: 暂停态判定与病历共用同一时段解析器，提示口径不与后台 gating 分叉');
 
   // 5e: popup.html 中 data-i18n 属性与 messages.json key 完全对齐
-  const popupHtml = fs.readFileSync(path.join(ROOT, 'popup.html'), 'utf8');
-  const distPopupHtml = fs.readFileSync(path.join(ROOT, 'dist', 'popup.html'), 'utf8');
+  const popupHtml = fs.readFileSync(path.join(ROOT, 'src/popup/popup.html'), 'utf8');
+  const distPopupHtml = fs.readFileSync(path.join(ROOT, 'dist', 'src/popup/popup.html'), 'utf8');
   const activeHoursHeaderPosition = popupHtml.indexOf('id="activeHoursSectionHeader"');
   const activeHoursHintPosition = popupHtml.indexOf('id="automationScopeHint"');
   const activeHoursBodyPosition = popupHtml.indexOf('id="activeHoursBody"');
@@ -1058,12 +1058,12 @@ async function runTests() {
     `dist/manifest.json 版本与源码一致 (${manifest.version})`);
   assertPass(distPopupHtml.includes(`<script src="popup.js?v=${manifest.version}"></script>`),
     'dist popup 脚本资源版本参数由构建注入并与 manifest 同步');
-  assertPass(popupHtml.indexOf('<script src="billing-helpers.js"></script>')
+  assertPass(popupHtml.indexOf('<script src="../shared/billing-helpers.js"></script>')
       < popupHtml.search(/<script src="popup\.js\?v=[^"]+"><\/script>/),
     'popup 在主脚本前加载余额纯函数，避免初始化时缺少估算器');
 
   // 5h: popup 布局防回归 —— 固定桌面面板宽度，避免 intrinsic/vw 初始布局竞态。
-  const popupCss = fs.readFileSync(path.join(ROOT, 'popup.css'), 'utf8');
+  const popupCss = fs.readFileSync(path.join(ROOT, 'src/popup/popup.css'), 'utf8');
   const popupCssNoComments = popupCss.replace(/\/\*[\s\S]*?\*\//g, '');
   assertPass(!popupHtml.includes('<style media="not all">')
       && !popupHtml.includes('<style')
@@ -1118,10 +1118,10 @@ async function runTests() {
       && /\.hero-number\s*\{[^}]*?font-size:\s*26px/.test(popupCssNoComments)
       && /\.header-version\s*\{[^}]*?font-size:\s*11px/.test(popupCssNoComments),
     '排版层级固定为 11/12/13/14/15px，26px 仅用于倒计时主数字');
-  const popupJs = fs.readFileSync(path.join(ROOT, 'popup.js'), 'utf8');
+  const popupJs = fs.readFileSync(path.join(ROOT, 'src/popup/popup.js'), 'utf8');
   const buildSh = fs.readFileSync(path.join(ROOT, 'build.sh'), 'utf8');
   const sourceBackgroundForBuild = fs.readFileSync(
-    path.join(ROOT, 'background.js'),
+    path.join(ROOT, 'src/background/background.js'),
     'utf8'
   );
   assertPass(popupJs.includes('const timerSelected = !smartSelected;')
@@ -1274,10 +1274,11 @@ async function runTests() {
     'dist/manifest.json 保留扩展图标映射');
 
   const distRequiredFiles = [
-    'manifest.json', 'background.js', 'content.js', 'page-confirm.js',
-    'popup.html', 'popup.js', 'i18n.js', 'sync-helpers.js', 'pwm-phase.js', 'billing-helpers.js',
-    'offscreen.html', 'offscreen.js',
-    'popup.css',
+    'manifest.json', 'src/background/background.js', 'src/content/content.js', 'src/content/page-confirm.js',
+    'src/popup/popup.html', 'src/popup/popup.js', 'src/shared/i18n.js', 'src/background/scheduling/sync-helpers.js',
+    'src/background/scheduling/pwm-phase.js', 'src/shared/billing-helpers.js',
+    'src/offscreen/offscreen.html', 'src/offscreen/offscreen.js',
+    'src/popup/popup.css',
     '_locales/zh_CN/messages.json', '_locales/en/messages.json',
     ...new Set([
       expectedToolbarIcon,
@@ -1289,11 +1290,11 @@ async function runTests() {
     `dist 包含全部运行时文件${missingDistFiles.length ? `（缺少 ${missingDistFiles.join(', ')}）` : ''}`);
 
   const injectedDistFiles = new Set([
-    'background.js',
-    'content.js',
-    'page-confirm.js',
-    'popup.html',
-    'popup.js'
+    'src/background/background.js',
+    'src/content/content.js',
+    'src/content/page-confirm.js',
+    'src/popup/popup.html',
+    'src/popup/popup.js'
   ]);
   const verbatimDistFiles = distRequiredFiles.filter(file => !injectedDistFiles.has(file));
   const mismatchedDistFiles = verbatimDistFiles.filter(file => {
@@ -1301,8 +1302,8 @@ async function runTests() {
     const built = fs.readFileSync(path.join(ROOT, 'dist', file));
     return !source.equals(built);
   });
-  const distPopupSource = fs.readFileSync(path.join(ROOT, 'dist', 'popup.js'), 'utf8');
-  const distBackgroundSource = fs.readFileSync(path.join(ROOT, 'dist', 'background.js'), 'utf8');
+  const distPopupSource = fs.readFileSync(path.join(ROOT, 'dist', 'src/popup/popup.js'), 'utf8');
+  const distBackgroundSource = fs.readFileSync(path.join(ROOT, 'dist', 'src/background/background.js'), 'utf8');
   const runtimeFilesBody = buildSh.match(/RUNTIME_FILES=\(\n([\s\S]*?)\n\)/)?.[1] || '';
   const runtimeFileEntries = runtimeFilesBody
     .split('\n')
@@ -1363,7 +1364,7 @@ async function runTests() {
     : '';
   assertPass(distPopupSource.includes(`const APP_VERSION = '${manifest.version}'`)
       && !!distBuildTime && distBuildTime !== 'dev',
-    'dist/popup.js 已注入版本号和非 dev 构建时间');
+    'dist/src/popup/popup.js 已注入版本号和非 dev 构建时间');
   assertPass(Number.isSafeInteger(distBuildEpoch)
       && distBuildEpoch > 0
       && distBuildTime === expectedDistBuildTime
@@ -2046,7 +2047,7 @@ async function runTests() {
   // 空，同刻服务器已有保险丝，location.reload() 后立刻显示）。所以长寿页读到的是
   // 「加载那一刻」的快照。本闸门只在本机 storage 仍持有新鲜证明时判定矛盾——
   // 跨设备场景没有可比对的本地真相，一律放行，不因「没有证据」拒绝跨设备同步。
-  const bgSourceForGate = fs.readFileSync(path.join(ROOT, 'background.js'), 'utf8');
+  const bgSourceForGate = fs.readFileSync(path.join(ROOT, 'src/background/background.js'), 'utf8');
   const gateStart = bgSourceForGate.indexOf('function pageTimerReadContradictsFreshProof(');
   const gateEnd = bgSourceForGate.indexOf('\nfunction sleep(ms)', gateStart);
   const gateBody = gateStart >= 0 && gateEnd > gateStart
@@ -2093,9 +2094,9 @@ async function runTests() {
   // 主世界每轮只 click 一次、10 秒后递归复查，background/content 不再叠加第二套点击重试。
   console.log('\n\n=== 用例 9: AC 开关单一递归收敛链路 (v0.5.12) ===\n');
 
-  const backgroundSource = fs.readFileSync(path.join(ROOT, 'background.js'), 'utf8');
-  const contentSource = fs.readFileSync(path.join(ROOT, 'content.js'), 'utf8');
-  const pageConfirmSource = fs.readFileSync(path.join(ROOT, 'page-confirm.js'), 'utf8');
+  const backgroundSource = fs.readFileSync(path.join(ROOT, 'src/background/background.js'), 'utf8');
+  const contentSource = fs.readFileSync(path.join(ROOT, 'src/content/content.js'), 'utf8');
+  const pageConfirmSource = fs.readFileSync(path.join(ROOT, 'src/content/page-confirm.js'), 'utf8');
   const countOccurrences = (source, needle) => source.split(needle).length - 1;
 
   assertPass(!popupJs.includes('function clampSmartSensitivityLocal(')
@@ -2921,10 +2922,10 @@ async function runTests() {
       && normalizeContentLocale('zh-CN') === 'zh_CN'
       && normalizeContentLocale() === 'zh_CN',
     '9O-3: content locale 语义验证覆盖 en-US/en-GB、zh-CN 与空语言兜底');
-  assertPass(manifest.content_scripts?.[1]?.js?.join(',') === 'billing-helpers.js,content.js'
+  assertPass(manifest.content_scripts?.[1]?.js?.join(',') === 'src/shared/billing-helpers.js,src/content/content.js'
       && manifest.content_scripts?.every(script => script.matches?.[0] === 'https://w5.ab.ust.hk/njggt/app/home')
       && manifest.content_scripts?.every(script => script.all_frames === false)
-      && backgroundSource.includes("files: ['billing-helpers.js', 'content.js']"),
+      && backgroundSource.includes("files: ['src/shared/billing-helpers.js', 'src/content/content.js']"),
     '9O-4: manifest 只向顶层精确 home 注入，且兜底注入保证余额 helper 先于 content script');
   assertPass(contentSource.includes("const AC_HOME_URL = 'https://w5.ab.ust.hk/njggt/app/home';")
       && contentSource.includes('return window.top === window && window.location.href === AC_HOME_URL;')
@@ -3340,7 +3341,7 @@ async function runTests() {
       && backgroundSource.includes('if (!await getExactACHomeTab(tabId)) return false;')
       && countOccurrences(backgroundSource, 'sendMessageToExactACHome(') >= 7,
     '9X: 所有 AC 消息发送与兜底注入前重新读取并精确复核 home URL，封堵 await 期间漂移');
-    const popupSourceForExactHome = fs.readFileSync(path.join(ROOT, 'popup.js'), 'utf8');
+    const popupSourceForExactHome = fs.readFileSync(path.join(ROOT, 'src/popup/popup.js'), 'utf8');
     assertPass(!popupSourceForExactHome.includes('tabs[0]')
       && popupSourceForExactHome.includes("tabs.filter(tab => tab.url === 'https://w5.ab.ust.hk/njggt/app/home')")
       && popupSourceForExactHome.includes('const status = bgSchedule.actualStatus;')
@@ -3489,7 +3490,7 @@ async function runTests() {
     scripting: {
       async executeScript(details) {
         staleReceiverInjections.push(details);
-        if (details.files?.includes('content.js')) staleReceiverReady = true;
+        if (details.files?.includes('src/content/content.js')) staleReceiverReady = true;
       }
     }
   };
@@ -3506,8 +3507,8 @@ async function runTests() {
       && recoveredReadStatus.balanceMinutes === 156
       && staleReceiverSendCount >= 2
       && staleReceiverInjections.length === 2
-      && staleReceiverInjections[0]?.files?.join(',') === 'billing-helpers.js,content.js'
-      && staleReceiverInjections[1]?.files?.join(',') === 'page-confirm.js'
+      && staleReceiverInjections[0]?.files?.join(',') === 'src/shared/billing-helpers.js,src/content/content.js'
+      && staleReceiverInjections[1]?.files?.join(',') === 'src/content/page-confirm.js'
       && staleReceiverInjections[1]?.world === 'MAIN',
     '9Z-2: full 状态读取遇到 Receiving end 不存在时原页注入接收端并重试，且不刷新或导航');
 
@@ -3552,7 +3553,7 @@ async function runTests() {
     scripting: {
       async executeScript(details) {
         swallowedReceiverInjections.push(details);
-        if (details.files?.includes('content.js')) swallowedReceiverReady = true;
+        if (details.files?.includes('src/content/content.js')) swallowedReceiverReady = true;
       }
     }
   };
@@ -3613,7 +3614,7 @@ async function runTests() {
     scripting: {
       async executeScript(details) {
         selectiveReceiverInjections.push(details);
-        if (details.files?.includes('content.js')) selectiveReceiverReady = true;
+        if (details.files?.includes('src/content/content.js')) selectiveReceiverReady = true;
       }
     }
   };
@@ -3709,7 +3710,7 @@ async function runTests() {
       && backgroundSource.includes('if (!BACKGROUND_MESSAGE_TYPES.has(msg?.type)) return false;'),
     '9Z-4: background 对未知 runtime message 同步放行，不留下永不应答的消息通道');
 
-  const i18nSource = fs.readFileSync(path.join(ROOT, 'i18n.js'), 'utf8');
+  const i18nSource = fs.readFileSync(path.join(ROOT, 'src/shared/i18n.js'), 'utf8');
   assertPass(i18nSource.includes("querySelectorAll('[data-i18n-title]')"),
     '9R: i18n 加载器会翻译 data-i18n-title 属性');
   assertPass(i18nSource.includes("if (/^en(?:_|$)/i.test(normalized)) return 'en';"),
@@ -6397,8 +6398,8 @@ return { reapplySmartSensitivityNow };`
   // ===== 用例 14: 清晰与低干扰弹窗回归 =====
   console.log('\n\n=== 用例 14: 清晰与低干扰弹窗回归 ===\n');
 
-  const popupSource = fs.readFileSync(path.join(ROOT, 'popup.js'), 'utf8');
-  const popupHtmlSource = fs.readFileSync(path.join(ROOT, 'popup.html'), 'utf8');
+  const popupSource = fs.readFileSync(path.join(ROOT, 'src/popup/popup.js'), 'utf8');
+  const popupHtmlSource = fs.readFileSync(path.join(ROOT, 'src/popup/popup.html'), 'utf8');
   const contentZhMessagesSource = fs.readFileSync(path.join(ROOT, '_locales', 'zh_CN', 'messages.json'), 'utf8');
   const contentEnMessagesSource = fs.readFileSync(path.join(ROOT, '_locales', 'en', 'messages.json'), 'utf8');
   // 0.9.8 声称把标签改成「体感」，但当时漏改 locale，值（atIn）与标签（室内）一直不一致。
@@ -9468,7 +9469,7 @@ return { reapplySmartSensitivityNow };`
     '19D: popup 诊断先快照后自愈，常规刷新以当前构建审计覆盖逾期普通倒计时');
 
   const popupFallbackSource19 = fs.readFileSync(
-    path.join(ROOT, 'popup-diagnostic-fallback.js'),
+    path.join(ROOT, 'src/popup/popup-diagnostic-fallback.js'),
     'utf8'
   );
   const fallbackAuditReadIndex19 = popupFallbackSource19.indexOf(

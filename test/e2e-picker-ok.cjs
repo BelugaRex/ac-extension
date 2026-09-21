@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
-const sourcePath = path.resolve(process.argv[2] || path.join(root, 'content.js'));
+const sourcePath = path.resolve(process.argv[2] || path.join(root, 'src/content/content.js'));
 const dropdownHtml = fs.readFileSync(
   path.join(__dirname, 'fixtures/power-off-after-dropdown.html'), 'utf8'
 );

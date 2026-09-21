@@ -1,4 +1,4 @@
-import scheduleMutations from '../schedule-mutations.js';
+import scheduleMutations from '../src/background/scheduling/schedule-mutations.js';
 
 const {
   setSchedulePwmClockIntent,

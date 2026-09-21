@@ -5,7 +5,7 @@
 //      与模块输出对拍到 1e-9，证明「模块→脚本」链路一致；
 //   S3 边界反证——二分求连转翻转温度，核对与注释门槛（体感 34.17/38.75°C）一致。
 // 用法：node tools/probe-zero25.mjs
-import smartMode from '../smart-mode.js';
+import smartMode from '../src/shared/smart-mode.js';
 
 const rtNight = new Date(2026, 8, 9, 22, 30, 0, 0).getTime();
 const rtNoon = new Date(2026, 8, 9, 13, 0, 0, 0).getTime();

@@ -1,6 +1,6 @@
 (function exposeSmartRecovery(root, factory) {
   const dependencies = typeof module !== 'undefined' && module.exports
-    ? require('./smart-phase.js')
+    ? require('../scheduling/smart-phase.js')
     : root;
   const api = factory(dependencies);
   if (typeof module !== 'undefined' && module.exports) {

@@ -1,6 +1,6 @@
-import smartRecovery from '../smart-recovery.js';
-import intervalRecovery from '../interval-recovery.js';
-import recoveryCoordinator from '../recovery-coordinator.js';
+import smartRecovery from '../src/background/recovery/smart-recovery.js';
+import intervalRecovery from '../src/background/recovery/interval-recovery.js';
+import recoveryCoordinator from '../src/background/recovery/recovery-coordinator.js';
 
 const MINUTE_MS = 60_000;
 const { planSmartRecovery } = smartRecovery;

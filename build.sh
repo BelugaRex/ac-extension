@@ -12,28 +12,7 @@ DIST="$ROOT/dist"
 RELEASES="$ROOT/releases"
 RUNTIME_FILES=(
   manifest.json
-  background.js
-  content.js
-  page-confirm.js
-  popup.html
-  popup.css
-  popup.js
-  popup-diagnostic-fallback.js
-  i18n.js
-  billing-helpers.js
-  ac-page-contract.js
-  sync-helpers.js
-  schedule-mutations.js
-  smart-retry.js
-  pwm-retry.js
-  pwm-phase.js
-  smart-phase.js
-  smart-recovery.js
-  interval-recovery.js
-  recovery-coordinator.js
-  smart-mode.js
-  offscreen.html
-  offscreen.js
+  src
   _locales
   icons
 )
@@ -100,7 +79,7 @@ for file in "${RUNTIME_FILES[@]}"; do
   fi
 done
 
-python3 - "$DIST/popup.js" "$DIST/popup-diagnostic-fallback.js" "$DIST/background.js" "$DIST/popup.html" "$VERSION" "$BUILD_TIME" "$BUILD_TIME_EPOCH_MS" "$BUILD_SOURCE_SHA256" <<'PY'
+python3 - "$DIST/src/popup/popup.js" "$DIST/src/popup/popup-diagnostic-fallback.js" "$DIST/src/background/background.js" "$DIST/src/popup/popup.html" "$VERSION" "$BUILD_TIME" "$BUILD_TIME_EPOCH_MS" "$BUILD_SOURCE_SHA256" <<'PY'
 import re
 import sys
 

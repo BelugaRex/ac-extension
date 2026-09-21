@@ -2,42 +2,76 @@
   "schemaVersion": 1,
   "entrypoints": {
     "serviceWorker": {
-      "file": "background.js",
-      "imports": ["i18n.js", "sync-helpers.js", "schedule-mutations.js", "smart-retry.js", "pwm-retry.js", "pwm-phase.js", "smart-phase.js", "smart-recovery.js", "interval-recovery.js", "recovery-coordinator.js", "smart-mode.js"]
+      "file": "src/background/background.js",
+      "imports": [
+        "src/shared/i18n.js",
+        "src/background/scheduling/sync-helpers.js",
+        "src/background/scheduling/schedule-mutations.js",
+        "src/background/scheduling/smart-retry.js",
+        "src/background/scheduling/pwm-retry.js",
+        "src/background/scheduling/pwm-phase.js",
+        "src/background/scheduling/smart-phase.js",
+        "src/background/recovery/smart-recovery.js",
+        "src/background/recovery/interval-recovery.js",
+        "src/background/recovery/recovery-coordinator.js",
+        "src/shared/smart-mode.js"
+      ]
     },
     "contentScripts": [
       {
-        "matches": ["https://w5.ab.ust.hk/njggt/app/home"],
-        "js": ["page-confirm.js"],
+        "matches": [
+          "https://w5.ab.ust.hk/njggt/app/home"
+        ],
+        "js": [
+          "src/content/page-confirm.js"
+        ],
         "run_at": "document_start",
         "world": "MAIN",
         "all_frames": false
       },
       {
-        "matches": ["https://w5.ab.ust.hk/njggt/app/home"],
-        "js": ["billing-helpers.js", "content.js"],
+        "matches": [
+          "https://w5.ab.ust.hk/njggt/app/home"
+        ],
+        "js": [
+          "src/shared/billing-helpers.js",
+          "src/content/content.js"
+        ],
         "run_at": "document_idle",
         "all_frames": false
       }
     ],
     "documents": [
       {
-        "file": "popup.html",
-        "scripts": ["i18n.js", "billing-helpers.js", "smart-mode.js", "popup-diagnostic-fallback.js", "popup.js"]
+        "file": "src/popup/popup.html",
+        "scripts": [
+          "src/shared/i18n.js",
+          "src/shared/billing-helpers.js",
+          "src/shared/smart-mode.js",
+          "src/popup/popup-diagnostic-fallback.js",
+          "src/popup/popup.js"
+        ]
       },
       {
-        "file": "offscreen.html",
-        "scripts": ["offscreen.js"]
+        "file": "src/offscreen/offscreen.html",
+        "scripts": [
+          "src/offscreen/offscreen.js"
+        ]
       }
     ],
     "dynamicInjections": [
       {
-        "source": "background.js",
-        "files": ["billing-helpers.js", "content.js"]
+        "source": "src/background/background.js",
+        "files": [
+          "src/shared/billing-helpers.js",
+          "src/content/content.js"
+        ]
       },
       {
-        "source": "background.js",
-        "files": ["page-confirm.js"]
+        "source": "src/background/background.js",
+        "files": [
+          "src/content/page-confirm.js"
+        ]
       }
     ]
   },
@@ -45,24 +79,30 @@
     {
       "name": "translations",
       "provider": {
-        "file": "i18n.js",
-        "symbols": ["I18n"]
+        "file": "src/shared/i18n.js",
+        "symbols": [
+          "I18n"
+        ]
       },
       "consumers": [
         {
-          "file": "background.js",
-          "symbols": ["I18n"]
+          "file": "src/background/background.js",
+          "symbols": [
+            "I18n"
+          ]
         },
         {
-          "file": "popup.js",
-          "symbols": ["I18n"]
+          "file": "src/popup/popup.js",
+          "symbols": [
+            "I18n"
+          ]
         }
       ]
     },
     {
       "name": "balance decisions",
       "provider": {
-        "file": "billing-helpers.js",
+        "file": "src/shared/billing-helpers.js",
         "symbols": [
           "parseBalanceMinutes",
           "estimateBalanceExhaustion",
@@ -71,19 +111,24 @@
       },
       "consumers": [
         {
-          "file": "content.js",
-          "symbols": ["parseBalanceMinutes"]
+          "file": "src/content/content.js",
+          "symbols": [
+            "parseBalanceMinutes"
+          ]
         },
         {
-          "file": "popup.js",
-          "symbols": ["estimateBalanceExhaustion", "isBalanceEstimateUrgent"]
+          "file": "src/popup/popup.js",
+          "symbols": [
+            "estimateBalanceExhaustion",
+            "isBalanceEstimateUrgent"
+          ]
         }
       ]
     },
     {
       "name": "schedule sync decisions",
       "provider": {
-        "file": "sync-helpers.js",
+        "file": "src/background/scheduling/sync-helpers.js",
         "symbols": [
           "composeSyncPayload",
           "computePhaseAdoption",
@@ -95,7 +140,7 @@
       },
       "consumers": [
         {
-          "file": "background.js",
+          "file": "src/background/background.js",
           "symbols": [
             "composeSyncPayload",
             "computePhaseAdoption",
@@ -110,7 +155,7 @@
     {
       "name": "PWM phase decisions",
       "provider": {
-        "file": "pwm-phase.js",
+        "file": "src/background/scheduling/pwm-phase.js",
         "symbols": [
           "planPwmStep",
           "planPwmRecovery",
@@ -119,7 +164,7 @@
       },
       "consumers": [
         {
-          "file": "background.js",
+          "file": "src/background/background.js",
           "symbols": [
             "planPwmStep",
             "planPwmRecovery",
@@ -128,10 +173,32 @@
         }
       ]
     },
-      {
-        "name": "Smart phase decisions",
-        "provider": {
-          "file": "smart-phase.js",
+    {
+      "name": "Smart phase decisions",
+      "provider": {
+        "file": "src/background/scheduling/smart-phase.js",
+        "symbols": [
+          "planSmartStep",
+          "smartPageTimerTargetAt",
+          "smartModePageTimerTargetAt",
+          "normalizeSmartHalfHourAlarmBoundary",
+          "nextSafeSmartPageTimerTargetAt",
+          "isSmartHalfHourBoundary",
+          "nextSmartHalfHourBoundary",
+          "normalizeHalfHourAlarmBoundary",
+          "nextHalfHourBoundary",
+          "planNextSmartWeatherPrefetch",
+          "smartWeatherTargetBoundaryAt",
+          "planSmartModeOnWindow",
+          "planSmartOnRetryExceptionRecovery",
+          "planSmartOnAfterConfirmedOff",
+          "classifySmartOnClock",
+          "alignSmartModeNextTrigger"
+        ]
+      },
+      "consumers": [
+        {
+          "file": "src/background/background.js",
           "symbols": [
             "planSmartStep",
             "smartPageTimerTargetAt",
@@ -141,7 +208,6 @@
             "isSmartHalfHourBoundary",
             "nextSmartHalfHourBoundary",
             "normalizeHalfHourAlarmBoundary",
-            "nextHalfHourBoundary",
             "planNextSmartWeatherPrefetch",
             "smartWeatherTargetBoundaryAt",
             "planSmartModeOnWindow",
@@ -151,37 +217,19 @@
             "alignSmartModeNextTrigger"
           ]
         },
-        "consumers": [
-          {
-            "file": "background.js",
-            "symbols": [
-              "planSmartStep",
-              "smartPageTimerTargetAt",
-              "smartModePageTimerTargetAt",
-              "normalizeSmartHalfHourAlarmBoundary",
-              "nextSafeSmartPageTimerTargetAt",
-              "isSmartHalfHourBoundary",
-              "nextSmartHalfHourBoundary",
-              "normalizeHalfHourAlarmBoundary",
-              "planNextSmartWeatherPrefetch",
-              "smartWeatherTargetBoundaryAt",
-              "planSmartModeOnWindow",
-              "planSmartOnRetryExceptionRecovery",
-              "planSmartOnAfterConfirmedOff",
-              "classifySmartOnClock",
-              "alignSmartModeNextTrigger"
-            ]
-          },
-          {
-            "file": "smart-recovery.js",
-            "symbols": ["planSmartModeOnWindow", "classifySmartOnClock"]
-          }
-        ]
+        {
+          "file": "src/background/recovery/smart-recovery.js",
+          "symbols": [
+            "planSmartModeOnWindow",
+            "classifySmartOnClock"
+          ]
+        }
+      ]
     },
     {
       "name": "Smart retry decisions",
       "provider": {
-        "file": "smart-retry.js",
+        "file": "src/background/scheduling/smart-retry.js",
         "symbols": [
           "SMART_RETRY_KINDS",
           "getSmartRetryDescriptor",
@@ -190,19 +238,24 @@
       },
       "consumers": [
         {
-          "file": "smart-phase.js",
-          "symbols": ["getSmartRetryDescriptor"]
+          "file": "src/background/scheduling/smart-phase.js",
+          "symbols": [
+            "getSmartRetryDescriptor"
+          ]
         },
         {
-          "file": "background.js",
-          "symbols": ["SMART_RETRY_KINDS", "getSmartRetryDescriptor"]
+          "file": "src/background/background.js",
+          "symbols": [
+            "SMART_RETRY_KINDS",
+            "getSmartRetryDescriptor"
+          ]
         }
       ]
     },
     {
       "name": "PWM retry decisions",
       "provider": {
-        "file": "pwm-retry.js",
+        "file": "src/background/scheduling/pwm-retry.js",
         "symbols": [
           "PWM_RETRY_KINDS",
           "getPwmRetryDescriptor",
@@ -211,15 +264,18 @@
       },
       "consumers": [
         {
-          "file": "background.js",
-          "symbols": ["PWM_RETRY_KINDS", "getPwmRetryDescriptor"]
+          "file": "src/background/background.js",
+          "symbols": [
+            "PWM_RETRY_KINDS",
+            "getPwmRetryDescriptor"
+          ]
         }
       ]
     },
     {
       "name": "PWM schedule namespace mutations",
       "provider": {
-        "file": "schedule-mutations.js",
+        "file": "src/background/scheduling/schedule-mutations.js",
         "symbols": [
           "setSchedulePwmClockIntent",
           "replaceSchedulePwmRetryState"
@@ -227,7 +283,7 @@
       },
       "consumers": [
         {
-          "file": "background.js",
+          "file": "src/background/background.js",
           "symbols": [
             "setSchedulePwmClockIntent",
             "replaceSchedulePwmRetryState"
@@ -238,7 +294,7 @@
     {
       "name": "Smart schedule namespace mutations",
       "provider": {
-        "file": "schedule-mutations.js",
+        "file": "src/background/scheduling/schedule-mutations.js",
         "symbols": [
           "setScheduleSmartClockIntent",
           "replaceScheduleSmartRetryState"
@@ -246,7 +302,7 @@
       },
       "consumers": [
         {
-          "file": "background.js",
+          "file": "src/background/background.js",
           "symbols": [
             "setScheduleSmartClockIntent",
             "replaceScheduleSmartRetryState"
@@ -257,7 +313,7 @@
     {
       "name": "smart mode decisions",
       "provider": {
-        "file": "smart-mode.js",
+        "file": "src/shared/smart-mode.js",
         "symbols": [
           "normalizeSmartSensitivity",
           "computeSmartOnMinutes",
@@ -269,7 +325,7 @@
       },
       "consumers": [
         {
-          "file": "background.js",
+          "file": "src/background/background.js",
           "symbols": [
             "normalizeSmartSensitivity",
             "computeSmartOnMinutes",
@@ -279,7 +335,7 @@
           ]
         },
         {
-          "file": "popup.js",
+          "file": "src/popup/popup.js",
           "symbols": [
             "normalizeSmartSensitivity",
             "computeSmartOnMinutes"
@@ -292,28 +348,7 @@
     "source": "build.sh",
     "runtimeFiles": [
       "manifest.json",
-      "background.js",
-      "content.js",
-      "page-confirm.js",
-      "popup.html",
-      "popup.css",
-      "popup.js",
-      "popup-diagnostic-fallback.js",
-      "i18n.js",
-      "billing-helpers.js",
-      "ac-page-contract.js",
-      "sync-helpers.js",
-      "schedule-mutations.js",
-      "smart-retry.js",
-      "pwm-retry.js",
-      "pwm-phase.js",
-      "smart-phase.js",
-      "smart-recovery.js",
-      "interval-recovery.js",
-      "recovery-coordinator.js",
-      "smart-mode.js",
-      "offscreen.html",
-      "offscreen.js",
+      "src",
       "_locales",
       "icons"
     ]
@@ -321,7 +356,9 @@
   "sourceRules": [
     {
       "name": "sync decisions remain browser independent",
-      "files": ["sync-helpers.js"],
+      "files": [
+        "src/background/scheduling/sync-helpers.js"
+      ],
       "forbidPatterns": [
         "\\bchrome\\s*\\.",
         "\\bdocument\\s*\\.",
@@ -332,7 +369,9 @@
     },
     {
       "name": "balance decisions remain browser independent",
-      "files": ["billing-helpers.js"],
+      "files": [
+        "src/shared/billing-helpers.js"
+      ],
       "forbidPatterns": [
         "\\bchrome\\s*\\.",
         "\\bdocument\\s*\\.",
@@ -343,7 +382,9 @@
     },
     {
       "name": "schedule mutations remain browser independent",
-      "files": ["schedule-mutations.js"],
+      "files": [
+        "src/background/scheduling/schedule-mutations.js"
+      ],
       "forbidPatterns": [
         "\\bchrome\\s*\\.",
         "\\bdocument\\s*\\.",
@@ -355,7 +396,9 @@
     },
     {
       "name": "Smart schedule mutations do not write PWM namespace",
-      "files": ["schedule-mutations.js"],
+      "files": [
+        "src/background/scheduling/schedule-mutations.js"
+      ],
       "forbidPatterns": [
         "function\\s+setScheduleSmartClockIntent\\b(?:(?!\\n\\s*function\\s)[\\s\\S])*\\b(?:pwmClockPlannedAt|alarmCreatedAt|pwmRetry(?:Kind|BoundaryAt|ScheduledAt)|pwmState)\\b",
         "function\\s+replaceScheduleSmartRetryState\\b(?:(?!\\n\\s*function\\s)[\\s\\S])*\\bpwmRetry(?:Kind|BoundaryAt|ScheduledAt)\\b"
@@ -363,7 +406,9 @@
     },
     {
       "name": "PWM schedule mutations do not write Smart namespace",
-      "files": ["schedule-mutations.js"],
+      "files": [
+        "src/background/scheduling/schedule-mutations.js"
+      ],
       "forbidPatterns": [
         "function\\s+setSchedulePwmClockIntent\\b(?:(?!\\n\\s*function\\s)[\\s\\S])*\\b(?:smartClockPlannedAt|smartNextTriggerAt|smartRetry(?:Kind|BoundaryAt|ScheduledAt)|smartState)\\b",
         "function\\s+replaceSchedulePwmRetryState\\b(?:(?!\\n\\s*function\\s)[\\s\\S])*\\bsmartRetry(?:Kind|BoundaryAt|ScheduledAt)\\b"
@@ -371,7 +416,9 @@
     },
     {
       "name": "PWM phase decisions remain browser independent",
-      "files": ["pwm-phase.js"],
+      "files": [
+        "src/background/scheduling/pwm-phase.js"
+      ],
       "forbidPatterns": [
         "\\bchrome\\s*\\.",
         "\\bdocument\\s*\\.",
@@ -382,7 +429,10 @@
     },
     {
       "name": "Smart phase and recovery never depend on PWM molecules",
-      "files": ["smart-phase.js", "smart-recovery.js"],
+      "files": [
+        "src/background/scheduling/smart-phase.js",
+        "src/background/recovery/smart-recovery.js"
+      ],
       "forbidPatterns": [
         "pwm-phase\\.js",
         "\\bplanPwm(?:Step|Recovery)\\b",
@@ -391,7 +441,10 @@
     },
     {
       "name": "Smart molecules never depend on PWM retry",
-      "files": ["smart-phase.js", "smart-recovery.js"],
+      "files": [
+        "src/background/scheduling/smart-phase.js",
+        "src/background/recovery/smart-recovery.js"
+      ],
       "forbidPatterns": [
         "pwm-retry\\.js",
         "\\bPWM_RETRY(?:_KINDS|_DESCRIPTORS)?\\b",
@@ -401,7 +454,10 @@
     },
     {
       "name": "PWM phase and interval recovery never depend on Smart molecules",
-      "files": ["pwm-phase.js", "interval-recovery.js"],
+      "files": [
+        "src/background/scheduling/pwm-phase.js",
+        "src/background/recovery/interval-recovery.js"
+      ],
       "forbidPatterns": [
         "smart-phase\\.js",
         "\\bplanSmart(?:Step|ModeOnWindow|OnAfterConfirmedOff|OnRetryExceptionRecovery)\\b",
@@ -411,7 +467,10 @@
     },
     {
       "name": "PWM molecules never depend on Smart retry",
-      "files": ["pwm-phase.js", "interval-recovery.js"],
+      "files": [
+        "src/background/scheduling/pwm-phase.js",
+        "src/background/recovery/interval-recovery.js"
+      ],
       "forbidPatterns": [
         "smart-retry\\.js",
         "\\bSMART_RETRY(?:_KINDS|_DESCRIPTORS)?\\b",
@@ -421,7 +480,9 @@
     },
     {
       "name": "PWM retry has no Smart retry semantics",
-      "files": ["pwm-retry.js"],
+      "files": [
+        "src/background/scheduling/pwm-retry.js"
+      ],
       "forbidPatterns": [
         "\\bSMART_RETRY(?:_KINDS|_DESCRIPTORS)?\\b",
         "\\b(?:get|normalize)SmartRetry(?:Descriptor|Kind)\\b",
@@ -431,7 +492,9 @@
     },
     {
       "name": "Smart retry has no PWM retry semantics",
-      "files": ["smart-retry.js"],
+      "files": [
+        "src/background/scheduling/smart-retry.js"
+      ],
       "forbidPatterns": [
         "\\bPWM_RETRY(?:_KINDS|_DESCRIPTORS)?\\b",
         "\\b(?:get|normalize)PwmRetry(?:Descriptor|Kind)\\b",
@@ -441,7 +504,9 @@
     },
     {
       "name": "smart mode decisions remain browser independent",
-      "files": ["smart-mode.js"],
+      "files": [
+        "src/shared/smart-mode.js"
+      ],
       "forbidPatterns": [
         "\\bchrome\\s*\\.",
         "\\bdocument\\s*\\.",
@@ -453,14 +518,18 @@
     },
     {
       "name": "smart weather control paths never invoke the fetch-capable reader",
-      "files": ["background.js"],
+      "files": [
+        "src/background/background.js"
+      ],
       "forbidPatterns": [
         "await\\s+getSmartWeather\\s*\\(\\s*(?:\\)|\\{(?!\\s*force\\s*:\\s*true\\s*\\}))"
       ]
     },
     {
       "name": "automatic control remains behind the shared active-hours gate",
-      "files": ["background.js"],
+      "files": [
+        "src/background/background.js"
+      ],
       "requirePatterns": [
         "function\\s+isAutomationAllowed\\s*\\(",
         "const\\s+AUTOMATION_RUNTIME_ALARMS\\s*=\\s*new\\s+Set",
@@ -472,7 +541,9 @@
     },
     {
       "name": "popup preserves the active-hours pause state",
-      "files": ["popup.js"],
+      "files": [
+        "src/popup/popup.js"
+      ],
       "requirePatterns": [
         "function\\s+syncActiveHoursUI\\s*\\(",
         "_automationPausedByActiveHours\\s*===\\s*true",
@@ -481,14 +552,18 @@
     },
     {
       "name": "popup delegates alarm repair to the gated service worker",
-      "files": ["popup.js"],
+      "files": [
+        "src/popup/popup.js"
+      ],
       "forbidPatterns": [
         "\\bchrome\\s*\\.\\s*alarms\\s*\\.\\s*create\\s*\\("
       ]
     },
     {
       "name": "popup weather reads remain storage only",
-      "files": ["popup.js"],
+      "files": [
+        "src/popup/popup.js"
+      ],
       "forbidPatterns": [
         "\\bfetch\\s*\\(",
         "refreshSmartWeather",
@@ -497,13 +572,22 @@
     },
     {
       "name": "main-world adapter has no extension privileges",
-      "files": ["page-confirm.js"],
-      "forbidPatterns": ["\\bchrome\\s*\\."]
+      "files": [
+        "src/content/page-confirm.js"
+      ],
+      "forbidPatterns": [
+        "\\bchrome\\s*\\."
+      ]
     },
     {
       "name": "service worker has no DOM dependency",
-      "files": ["background.js"],
-      "forbidPatterns": ["\\bdocument\\s*\\.", "\\bwindow\\s*\\."]
+      "files": [
+        "src/background/background.js"
+      ],
+      "forbidPatterns": [
+        "\\bdocument\\s*\\.",
+        "\\bwindow\\s*\\."
+      ]
     }
   ]
 }

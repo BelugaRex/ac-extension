@@ -22,25 +22,25 @@
     }
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "src/background/background.js"
   },
   "content_scripts": [
     {
       "matches": ["https://w5.ab.ust.hk/njggt/app/home"],
-      "js": ["page-confirm.js"],
+      "js": ["src/content/page-confirm.js"],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": false
     },
     {
       "matches": ["https://w5.ab.ust.hk/njggt/app/home"],
-      "js": ["billing-helpers.js", "content.js"],
+      "js": ["src/shared/billing-helpers.js", "src/content/content.js"],
       "run_at": "document_idle",
       "all_frames": false
     }
   ],
   "action": {
-    "default_popup": "popup.html",
+    "default_popup": "src/popup/popup.html",
     "default_title": "AC-UST",
     "default_icon": "icons/ac-ust_16.png"
   },

@@ -119,7 +119,7 @@ async function waitForExtensionServiceWorker(context, extensionId = '') {
 
 async function readWorkerIdentity(serviceWorker) {
   return serviceWorker.evaluate(async () => {
-    const source = await fetch(chrome.runtime.getURL('background.js')).then(response => response.text());
+    const source = await fetch(chrome.runtime.getURL('src/background/background.js')).then(response => response.text());
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
     return {
       version: chrome.runtime.getManifest().version,
@@ -218,7 +218,7 @@ async function run() {
     const extensionId = swUrl.split('/')[2];
     console.log('扩展已加载,ID:', extensionId, '\n');
     const expectedBackgroundHash = crypto.createHash('sha256')
-      .update(fs.readFileSync(path.join(EXT_PATH, 'background.js')))
+      .update(fs.readFileSync(path.join(EXT_PATH, 'src/background/background.js')))
       .digest('hex');
     const initialWorkerIdentity = await readWorkerIdentity(serviceWorker);
     console.log('Worker 身份:', JSON.stringify(initialWorkerIdentity), '\n');
@@ -482,7 +482,7 @@ async function run() {
       '首次 full 快照把旧 session 余额迁移到 storage.local');
     assert(initialWorkerIdentity.version === manifest.version
         && initialWorkerIdentity.backgroundHash === expectedBackgroundHash,
-      '首次启动的 Service Worker 与 dist/background.js 版本及字节哈希一致');
+      '首次启动的 Service Worker 与 dist/src/background/background.js 版本及字节哈希一致');
     // BUILD_TIME 显示(证明扩展加载的是新代码)
     assert(versionLine.includes(manifest.version),
       `Popup 版本行显示 v${manifest.version}`);
@@ -1169,7 +1169,7 @@ async function run() {
       '重启后首次 full 快照从 storage.local 回填 storage.session 热缓存');
     assert(restartedWorkerIdentity.version === manifest.version
         && restartedWorkerIdentity.backgroundHash === expectedBackgroundHash,
-      '重启后的 Service Worker 与 dist/background.js 版本及字节哈希一致');
+      '重启后的 Service Worker 与 dist/src/background/background.js 版本及字节哈希一致');
     assert(restartedState.fullSnapshot?.actualStatus?.balanceMinutes === 156
         && restartedState.balanceEstimateVisible
         && restartedState.balanceEstimateText.trim().length > 0,

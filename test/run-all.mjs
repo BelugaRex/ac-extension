@@ -30,7 +30,7 @@ const sourceSuite = [
   { name: 'Picker E2E（源码 content.js）', cmd: node, args: ['test/e2e-picker-ok.cjs'] },
 ];
 const distSuite = [
-  { name: 'Picker E2E（dist/content.js）', cmd: node, args: ['test/e2e-picker-ok.cjs', 'dist/content.js'] },
+  { name: 'Picker E2E（dist/content.js）', cmd: node, args: ['test/e2e-picker-ok.cjs', 'dist/src/content/content.js'] },
 ];
 
 const steps = withBuild

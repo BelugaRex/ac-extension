@@ -55,6 +55,19 @@ function extractImportScripts(source) {
   return importedFiles;
 }
 
+// 把相对入口文件的引用解析为仓库根相对路径（'./x' → 同目录，'../x' → 父目录）。
+// importScripts 与 HTML <script src> 的路径以加载者所在目录为基准，而配置与打包
+// 清单用根相对路径；src/ 嵌套布局（2026-09-21 重组）后二者不再天然相等，在此对齐。
+function resolveRelativeToFile(baseFile, relativePath) {
+  const segments = baseFile.split('/').slice(0, -1);
+  for (const segment of relativePath.split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') segments.pop();
+    else segments.push(segment);
+  }
+  return segments.join('/');
+}
+
 function extractInjectedFileGroups(source) {
   return [...source.matchAll(/\bfiles\s*:\s*\[([\s\S]*?)\]/g)]
     .map((match) => extractQuotedValues(match[1]));
@@ -201,7 +214,8 @@ async function verifyEntrypoints(config) {
   );
 
   const serviceWorkerSource = await readRepositoryFile(config.entrypoints.serviceWorker.file);
-  const actualWorkerImports = extractImportScripts(serviceWorkerSource);
+  const actualWorkerImports = extractImportScripts(serviceWorkerSource)
+    .map(relative => resolveRelativeToFile(config.entrypoints.serviceWorker.file, relative));
   check(
     sameValue(actualWorkerImports, config.entrypoints.serviceWorker.imports),
     'Service worker imports match architecture config',
@@ -210,7 +224,8 @@ async function verifyEntrypoints(config) {
 
   for (const documentEntry of config.entrypoints.documents) {
     const documentSource = await readRepositoryFile(documentEntry.file);
-    const actualScripts = extractHtmlScripts(documentSource);
+    const actualScripts = extractHtmlScripts(documentSource)
+      .map(relative => resolveRelativeToFile(documentEntry.file, relative));
     check(
       sameValue(actualScripts, documentEntry.scripts),
       `${documentEntry.file} script order matches architecture config`,
@@ -258,7 +273,9 @@ async function verifyPackaging(config) {
     ...config.entrypoints.dynamicInjections.flatMap((entry) => entry.files)
   ]);
   const missingRuntimeFiles = [...requiredRuntimeFiles]
-    .filter((relativePath) => !config.packaging.runtimeFiles.includes(relativePath));
+    .filter((relativePath) => !config.packaging.runtimeFiles.some(
+      entry => relativePath === entry || relativePath.startsWith(`${entry}/`)
+    ));
   check(
     missingRuntimeFiles.length === 0,
     'Every runtime entrypoint is packaged',

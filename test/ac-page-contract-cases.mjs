@@ -1,4 +1,4 @@
-import acPageContract from '../ac-page-contract.js';
+import acPageContract from '../src/content/ac-page-contract.js';
 import fs from 'node:fs';
 
 const {
@@ -45,7 +45,7 @@ export function runAcPageContractCases(assertPass) {
   );
 
   const contractSource = fs.readFileSync(
-    new URL('../ac-page-contract.js', import.meta.url),
+    new URL('../src/content/ac-page-contract.js', import.meta.url),
     'utf8'
   );
   const pageRoot = {};

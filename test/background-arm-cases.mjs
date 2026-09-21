@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import smartMode from '../smart-mode.js';
-import syncHelpers from '../sync-helpers.js';
+import smartMode from '../src/shared/smart-mode.js';
+import syncHelpers from '../src/background/scheduling/sync-helpers.js';
 
 export async function runBackgroundArmCases(assertPass) {
-  const source = fs.readFileSync(new URL('../background.js', import.meta.url), 'utf8');
+  const source = fs.readFileSync(new URL('../src/background/background.js', import.meta.url), 'utf8');
   const section = (start, end) => {
     const first = source.indexOf(start);
     const last = source.indexOf(end, first);

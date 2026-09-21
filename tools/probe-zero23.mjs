@@ -1,6 +1,6 @@
 // 0.9.43 零点 25→23 夹具重钉验算脚本：所有数值直接来自真实 smart-mode.js 模块输出。
 // 用法：node tools/probe-zero23.mjs
-import smartMode from '../smart-mode.js';
+import smartMode from '../src/shared/smart-mode.js';
 
 const rtNight = new Date(2026, 8, 9, 22, 30, 0, 0).getTime();
 const rtNoon = new Date(2026, 8, 9, 13, 0, 0, 0).getTime();

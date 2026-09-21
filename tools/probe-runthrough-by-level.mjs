@@ -6,7 +6,7 @@
 //   第 1 个参数：假设连转线（如 27），与产品现值对照；
 //   第 2 个参数：假设零点（如 23），追加「仅改零点」与「组合」情景，全因子对照；
 //   只在探针里注入仿真，不改 smart-mode.js 的任何产品常量。
-import smartMode from '../smart-mode.js';
+import smartMode from '../src/shared/smart-mode.js';
 
 const {
   SMART_MODE,

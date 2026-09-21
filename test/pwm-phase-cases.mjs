@@ -1,5 +1,5 @@
-import pwmPhase from '../pwm-phase.js';
-import smartPhase from '../smart-phase.js';
+import pwmPhase from '../src/background/scheduling/pwm-phase.js';
+import smartPhase from '../src/background/scheduling/smart-phase.js';
 
 const MINUTE_MS = 60_000;
 const {

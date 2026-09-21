@@ -152,7 +152,7 @@ async function run() {
       return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
     });
     assert.equal(identity, crypto.createHash('sha256')
-      .update(fs.readFileSync(path.join(extensionPath, 'background.js'))).digest('hex'));
+      .update(fs.readFileSync(path.join(extensionPath, 'src/background/background.js'))).digest('hex'));
 
     await worker.evaluate(() => {
       const create = chrome.tabs.create.bind(chrome.tabs);

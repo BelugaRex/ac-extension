@@ -3,7 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { parseTseungKwanOWeather } = require('../smart-mode.js');
+const { parseTseungKwanOWeather } = require('../src/shared/smart-mode.js');
 
 const BACKGROUND_PATH = path.resolve(__dirname, '..', 'background.js');
 const RESOURCE_NAMES = ['temperature', 'humidity', 'wind'];

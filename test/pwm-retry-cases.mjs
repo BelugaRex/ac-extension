@@ -1,4 +1,4 @@
-import pwmRetry from '../pwm-retry.js';
+import pwmRetry from '../src/background/scheduling/pwm-retry.js';
 
 const {
   PWM_RETRY_KINDS,

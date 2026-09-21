@@ -122,25 +122,25 @@ bash ./build.sh
 
 ```
 ac-ust/
-├── build.sh           # WSL/Linux 打包脚本 — 生成 dist/ 和商店 ZIP
-├── manifest.json      # 扩展配置（版本真相源）
-├── background.js      # Service Worker — 定时调度 + 看门狗 + 自愈
-├── content.js         # Content Script — 页面状态读取与回退验证
-├── page-confirm.js    # 主世界注入 — 接管弹窗 + AntD 开关点击
-├── popup.html         # 弹窗界面（Apple Design System CSS）
-├── popup.js           # 弹窗逻辑 + 诊断 + 保活连接
-├── i18n.js            # fetch-based 国际化加载器
-├── billing-helpers.js # 冷气余额解析与 PWM 可用时间估算纯函数
-├── sync-helpers.js    # 跨设备同步纯函数（chrome.storage.sync + page timer 对齐）
-├── pwm-phase.js       # PWM 阶段推进、过期恢复与 live alarm 对齐纯函数
-├── smart-mode.js      # 智能控制纯决策（灵敏度→K、等效温度、开启分钟数，无 chrome.* 副作用）
-├── offscreen.js       # 冗余保活心跳
-├── offscreen.html     # offscreen 入口
-├── _locales/          # 翻译文件（zh_CN + en 作者直维护，其他语言 Crowdin 同步）
-├── icons/             # 16px 工具栏/Popup logo + 手绘 24/32px 派生母版 + 派生的 48/128px 图标
-├── 商店/              # Chrome Web Store 文案、隐私政策、提交清单与商品页图片
-├── tools/             # 图标派生工具（纯标准库）
-└── test/              # 单元测试 + e2e + 图标验证
+├── build.sh              # WSL/Linux 打包脚本 — 生成 dist/ 和商店 ZIP
+├── manifest.json         # 扩展配置（版本真相源）
+├── architecture.config.json  # 模块边界契约（入口/接口/打包清单，架构门禁的真相源）
+├── src/                  # 运行时源码（按入口分目录，后台模块按业务域分组）
+│   ├── background/       # Service Worker 入口
+│   │   ├── background.js #   定时调度 + 看门狗 + 自愈（唯一 Chrome 副作用执行者）
+│   │   ├── scheduling/   #   调度引擎：相位推进/重试/计划变更/跨设备对齐
+│   │   └── recovery/     #   自愈恢复：恢复决策与协调
+│   ├── content/          # 页面交互：状态读取、定时器 DOM 读写、主世界委派
+│   ├── popup/            # 控制面板 + 医生检查报告（病历）
+│   ├── offscreen/        # 冗余保活文档
+│   └── shared/           # 跨上下文共用：i18n、余额估算、智能模式决策
+├── _locales/             # 翻译文件（zh_CN + en 作者直维护，其他语言 Crowdin 同步）
+├── icons/                # 16px 工具栏/Popup logo + 手绘 24/32px 派生母版 + 派生的 48/128px 图标
+├── tools/                # 架构/文档门禁、soak 巡检、探针与发布工具（纯标准库）
+├── test/                 # 单元测试 + e2e + 图标验证
+├── docs/                 # 调查报告与证据归档（脱敏，不参与打包）
+├── releases/             # 商店 ZIP 归档（每版本保留最近 3 版，不提交）
+└── 商店/                 # Chrome Web Store 文案、隐私政策、提交清单与商品页图片
 ```
 
 ## 🌐 本地化 / Localization
